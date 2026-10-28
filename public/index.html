@@ -29,12 +29,26 @@
 </head>
 <body>
   <div id="app">
-    <!-- 顶部栏：应用名 + 两个入口（内容源 / 设置）+ 主题切换 -->
+    <!-- 顶部栏：应用名 + 两个入口（源 / 设置）+ 主题切换 -->
     <header class="topbar">
-      <div id="btnHome" class="brand" role="button" tabindex="0" title="返回主页" aria-label="返回主页">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <span class="brand-name">BiliNest</span>
-        <span class="brand-tag">无干扰学习</span>
+      <div class="topbar-left">
+        <div id="btnHome" class="brand" role="button" tabindex="0" title="返回主页" aria-label="返回主页">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-name">BiliNest</span>
+          <span class="brand-tag">无干扰学习</span>
+        </div>
+        <div id="pluginLauncher" class="plugin-launcher">
+          <button id="btnPluginLauncher" class="plugin-launcher-toggle" type="button"
+                  aria-label="插件快捷开关" aria-expanded="false" aria-controls="pluginLauncherRail">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3.5" y="3.5" width="7" height="7" rx="2"></rect>
+              <rect x="13.5" y="3.5" width="7" height="7" rx="2"></rect>
+              <rect x="3.5" y="13.5" width="7" height="7" rx="2"></rect>
+              <rect x="13.5" y="13.5" width="7" height="7" rx="2"></rect>
+            </svg>
+          </button>
+          <div id="pluginLauncherRail" class="plugin-launcher-rail" role="group" aria-label="已安装插件"></div>
+        </div>
       </div>
       <div class="topbar-actions">
         <!--
@@ -58,12 +72,12 @@
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
         </button>
-        <button id="btnSource" class="btn primary" type="button" title="切换收藏夹或添加视频">
+        <button id="btnSource" class="btn primary" type="button" title="打开源：收藏夹与添加内容">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
             <path d="M12 11v4M10 13h4"/>
           </svg>
-          <span>内容源</span>
+          <span>源</span>
         </button>
       </div>
     </header>
@@ -254,9 +268,11 @@
   <script src="vendor/artplayer-plugin-dash-control.min.js"></script>
   <script src="vendor/uPlot.iife.min.js"></script>
   <script src="storage.js"></script>
+  <script src="shortcuts.js"></script>
   <script src="api.js"></script>
   <script src="localfiles.js"></script>
   <script src="player.js"></script>
+  <script src="plugins.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

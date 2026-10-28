@@ -30,6 +30,7 @@ window.BiliNestPlayer = (function () {
   var clickTimer = null;        // 挂起中的单击（双击窗口过去后才执行）
   var lastToggle = null;        // 已经执行过的那次单击切换（慢双击用它回滚）
   var DOUBLE_CLICK_MS = 300;    // 与 ArtPlayer 的 DBCLICK_TIME 对齐：第一下等多久
+  var readyHandlers = [];       // 插件：播放器实例创建完成后的回调
   /*
    * 第一下已经执行完之后，还容忍第二下晚到多久（见 bindClick）。
    * 300ms（挂起窗口）+ 250ms ≈ 550ms，正好覆盖系统默认的双击阈值；
@@ -37,7 +38,6 @@ window.BiliNestPlayer = (function () {
    */
   var SECOND_CLICK_MS = 250;
   // 弹幕分段：官方网页端每 6 分钟一包、每包最多 6000 条。
-  // 上限 250 包 ≈ 25 小时视频，防止异常视频无限拉取。
   var MAX_DANMAKU_SEGMENTS = 250;
   // 段间请求间隔：分段请求仍会打到 B 站，礼貌性限速，降低触发风控的概率
   var DANMAKU_SEGMENT_DELAY_MS = 120;
@@ -61,6 +61,7 @@ window.BiliNestPlayer = (function () {
     kind: '',               // 'bili' | 'local'
     bvid: '',
     cid: '',
+    mediaDuration: 0,
     qn: 0,
     qualities: [],          // [{ qn, label }]
     urls: [],               // 当前画质的播放地址（含备用）
@@ -140,7 +141,7 @@ window.BiliNestPlayer = (function () {
       aspectRatio: false,
       screenshot: false,
       setting: false,
-      hotkey: true,           // 空格播放、方向键快进、↑↓音量、F 全屏
+      hotkey: false,          // 由下方的可配置快捷键处理器接管
       pip: false,
       mutex: true,
       backdrop: true,
@@ -285,17 +286,20 @@ window.BiliNestPlayer = (function () {
           }
           var player = window.dashjs.MediaPlayer().create();
           art.dash = player;
+          applyCacheSettingsToPlayer(player);
           var mySeq = ++mpdSeq;
           var mpdBlobUrl = '';
           function bindEvents() {
             var ev = (window.dashjs.MediaPlayer.events && window.dashjs.MediaPlayer.events.STREAM_INITIALIZED) || 'streamInitialized';
             var errEv = (window.dashjs.MediaPlayer.events && window.dashjs.MediaPlayer.events.ERROR) || 'error';
             var mpdEv = (window.dashjs.MediaPlayer.events && window.dashjs.MediaPlayer.events.MANIFEST_LOADED) || 'manifestLoaded';
+            var qcEv = (window.dashjs.MediaPlayer.events && window.dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED) || 'qualityChangeRendered';
             player.on(mpdEv, function () {
               console.log('[bilinest][dash] MANIFEST_LOADED');
             });
             player.on(ev, function () {
               console.log('[bilinest][dash] STREAM_INITIALIZED');
+              applyCacheSettingsToPlayer(player);
               var p = art.plugins && art.plugins.artplayerPluginDashControl;
               if (p && p.update) p.update();
               // 插件重建完码率下拉之后，再按设置里的"默认清晰度"选一档
@@ -306,6 +310,8 @@ window.BiliNestPlayer = (function () {
               var info = e && e.error ? (e.error.code + ':' + (e.error.message || '')) : (e && e.message) || 'unknown';
               console.error('[bilinest][dash] dash.js 错误：', info, e);
             });
+            // 码率切换后预算对应的可保留时长会变化，按新码率重新换算。
+            player.on(qcEv, function () { applyCacheSettingsToPlayer(player); });
           }
           /*
            * MPD 由前端自己带凭据取回来，再以 blob 交给 dash.js。原因有三：
@@ -332,6 +338,7 @@ window.BiliNestPlayer = (function () {
                * 要手动拖一下进度条才动"的原因（实测：改成固定档位后必现）。
                */
               var reps = parseMpdVideoReps(xml);
+              applyFrameRateHint(reps);
               var wantBw = preferredInitialBandwidth(reps);
               if (wantBw) {
                 try {
@@ -384,6 +391,13 @@ window.BiliNestPlayer = (function () {
     if (tplTrack) tplTrack.removeAttribute('src');
     bindArtEvents();
     bindWheel();
+    bindCustomHotkeys();
+    // 插件：播放器实例建好后通知一次（之后注册的会立即拿到）
+    var pending = readyHandlers.slice();
+    readyHandlers = [];
+    pending.forEach(function (fn) {
+      try { fn(art); } catch (e) { /* 单个插件出错不影响播放器 */ }
+    });
     return art;
   }
 
@@ -431,6 +445,7 @@ window.BiliNestPlayer = (function () {
       applyPlayRate();
     });
     art.on('video:loadedmetadata', function () {
+      state.mediaDuration = Number.isFinite(art.duration) ? art.duration : 0;
       // 时长这时才确定：章节刻度按新的总时长重画（ArtPlayer 自己也会按 option.highlight 画一遍）
       renderChapterMarks();
       // 自动从上次观看进度续播（跨重试保持：只要尚未成功 seek，就重新跳转）
@@ -479,6 +494,51 @@ window.BiliNestPlayer = (function () {
         _origResize();
       };
     }
+  }
+
+  /**
+   * 软件快捷键统一由注册表驱动，ArtPlayer 内置 hotkey 已关闭。
+   * 这样设置页可以改名 / 改键，并能在保存前和插件快捷键做冲突检查。
+   */
+  function bindCustomHotkeys() {
+    window.addEventListener('keydown', function (e) {
+      if (!state.art || !els.playerView || els.playerView.hidden) return;
+      if (document.querySelector('#modalRoot .modal')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      var ae = document.activeElement;
+      var tag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
+      var editable = ae && ae.getAttribute && ae.getAttribute('contenteditable');
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || editable === '' || editable === 'true') return;
+      var keys = window.BiliNestShortcuts && window.BiliNestShortcuts.getNative
+        ? window.BiliNestShortcuts.getNative()
+        : {};
+      var matches = window.BiliNestShortcuts.matches;
+      var action = '';
+      Object.keys(keys).some(function (id) {
+        if (matches(e, keys[id])) { action = id; return true; }
+        return false;
+      });
+      if (!action) return;
+      if (e.repeat && (action === 'playPause' || action === 'fullscreen')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try {
+        if (action === 'playPause') {
+          var played = state.art.toggle();
+          if (played && played.catch) played.catch(function () { /* ignore */ });
+        } else if (action === 'seekBack') {
+          state.art.backward = window.Artplayer.SEEK_STEP;
+        } else if (action === 'seekForward') {
+          state.art.forward = window.Artplayer.SEEK_STEP;
+        } else if (action === 'volumeUp') {
+          state.art.volume = Math.min(1, Number(state.art.volume || 0) + window.Artplayer.VOLUME_STEP);
+        } else if (action === 'volumeDown') {
+          state.art.volume = Math.max(0, Number(state.art.volume || 0) - window.Artplayer.VOLUME_STEP);
+        } else if (action === 'fullscreen') {
+          state.art.fullscreen = !state.art.fullscreen;
+        }
+      } catch (err) { /* 单个快捷键失败不影响播放器 */ }
+    }, true);
   }
 
   /** 清理挂起的“重试同地址”定时器：换地址/切换前必须清理，否则旧定时器会打断新加载 */
@@ -891,6 +951,7 @@ window.BiliNestPlayer = (function () {
     state.kind = 'bili';
     state.bvid = bvid;
     state.cid = cid;
+    state.mediaDuration = Number(opts.duration) > 0 ? Number(opts.duration) : 0;
     // 续播点必须在 reset() 之后设置（reset 会清零）
     state.resumePoint = Number(resumeSeconds) || 0;
     state.resumeTarget = state.resumePoint;
@@ -1003,97 +1064,165 @@ window.BiliNestPlayer = (function () {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
-  /**
-   * 加载弹幕：优先官方网页端的分段 protobuf 方案（完整度远高于 XML），
-   * 失败时回退旧 XML 接口（实时弹幕池，不完整但至少可用）。
-   */
-  async function loadDanmaku(cid) {
-    var mySeq = ++danmakuSeq;
-    var list = null;
-    try {
-      list = await fetchDanmakuSegments(cid, mySeq);
-    } catch (e) {
-      list = null; // 分段接口失败 → 回退 XML
+  var danmakuJob = null;
+
+  function updateDanmakuStatus(job, phase) {
+    if (job !== danmakuJob || job.seq !== danmakuSeq) return;
+    job.phase = phase;
+    var button = els.player.querySelector('.danmaku-status');
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'danmaku-status';
+      button.setAttribute('aria-live', 'polite');
+      button.addEventListener('click', function () {
+        if (danmakuJob && !danmakuJob.busy) runDanmakuSegments(danmakuJob);
+      });
+      els.player.appendChild(button);
     }
-    if (mySeq !== danmakuSeq) return; // 已切到其它视频，丢弃过期结果
-    if (!list) {
-      try {
-        list = await fetchDanmakuXml(cid);
-      } catch (e) {
-        /* 弹幕加载失败不阻塞播放 */
-      }
-    }
-    if (mySeq !== danmakuSeq) return;
-    if (!list) list = [];
-    list.sort(function (a, b) { return a.time - b.time; });
-    state.danmaku = list;
-    state.lastDanmakuWidth = (els.player && els.player.clientWidth) || 0;
-    var arr = toPluginDanmaku(list);
-    state.pluginDanmaku = arr;
-    var p = danmakuPlugin();
-    if (p) p.load();  // 无参=重置队列后从 danmuku 函数重新加载
+    button.hidden = phase === 'complete' || phase === 'closed';
+    button.disabled = job.busy;
+    button.title = job.capped ? '当前最多加载 25 小时范围内的弹幕' : '';
+    button.textContent = phase === 'loading' ? '弹幕加载中 ' + job.loaded.size + '/' + job.total
+      : phase === 'partial' ? '弹幕部分未加载 · 点击补取'
+      : phase === 'fallback' ? '弹幕已降级 · 点击重试'
+      : '弹幕加载失败 · 点击重试';
   }
 
-  /**
-   * 分段拉取完整弹幕（官方网页端方案）。
-   * 从第 1 包开始，每包 6 分钟、最多 6000 条；返回不足 6000 条即最后一包。
-   * @returns {Promise<Array<{time,mode,size,color,text}>>}
-   */
-  async function fetchDanmakuSegments(cid, mySeq) {
-    var list = [];
-    var firstOk = false;
-    for (var i = 1; i <= MAX_DANMAKU_SEGMENTS; i++) {
-      var data = null;
+  function normalizeDanmaku(e) {
+    var mode = Number(e.mode) || 1;
+    var text = String(e.content || '').trim();
+    // 高级、代码及 BAS 弹幕需要独立渲染器，不能把负载当普通文字显示。
+    if (!text || mode < 1 || mode > 6) return null;
+    return { id: String(e.id || e.idStr || ''), time: Math.max(0, Number(e.progress) || 0) / 1000,
+      mode: mode, size: Number(e.fontsize) || 25,
+      color: e.color == null ? 0xffffff : Number(e.color), text: text };
+  }
+
+  async function appendDanmaku(job, list) {
+    if (job !== danmakuJob || job.seq !== danmakuSeq) return;
+    var fresh = list.filter(function (d) {
+      var key = d.id || [d.time, d.mode, d.color, d.text].join('|');
+      if (job.seen.has(key)) return false;
+      job.seen.add(key);
+      return true;
+    });
+    state.danmaku = state.danmaku.concat(fresh).sort(function (a, b) { return a.time - b.time; });
+    var arr = toPluginDanmaku(fresh);
+    state.pluginDanmaku = state.pluginDanmaku.concat(arr);
+    state.lastDanmakuWidth = els.player.clientWidth || 0;
+    var plugin = danmakuPlugin();
+    if (plugin && arr.length) await plugin.load(arr); // 有参数时追加，不重置已显示队列
+  }
+
+  async function loadDanmaku(cid) {
+    if (danmakuJob) danmakuJob.controller.abort();
+    var job = { cid: cid, seq: ++danmakuSeq, controller: new AbortController(),
+      loaded: new Set(), failed: new Set(), seen: new Set(), total: 0, busy: false,
+      phase: 'loading', fallback: false, capped: false, metaReady: false };
+    danmakuJob = job;
+    await runDanmakuSegments(job);
+  }
+
+  async function runDanmakuSegments(job) {
+    if (job.busy || job !== danmakuJob) return;
+    job.busy = true;
+    updateDanmakuStatus(job, 'loading');
+    try {
+      if (!job.metaReady) {
+        var total;
+        try {
+          var meta = await api.danmakuSegments(job.cid, null, creds(), job.controller.signal);
+          if (meta.closed) { job.total = 0; job.busy = false; updateDanmakuStatus(job, 'closed'); return; }
+          total = Number(meta.total);
+        } catch (e) {
+          if (job.seq !== danmakuSeq) return;
+          var info = await api.videoInfo(state.bvid, creds());
+          var page = (info.pages || []).find(function (p) { return String(p.cid) === String(job.cid); });
+          var duration = Number(page && page.duration) || Number(state.art && state.art.duration);
+          if (!Number.isFinite(duration) || duration <= 0) throw new Error('无法确定弹幕分段数');
+          total = Math.ceil(duration / 360);
+        }
+        if (!Number.isSafeInteger(total) || total < 1) throw new Error('弹幕分段数无效');
+        job.total = Math.min(total, MAX_DANMAKU_SEGMENTS);
+        job.capped = total > job.total;
+        job.metaReady = true;
+      }
+      // 每轮按当前播放位置排序；续播、跳转后优先补齐附近分段。
+      for (var round = 0; round < 2; round++) {
+        var pending = [];
+        for (var i = 1; i <= job.total; i++) if (!job.loaded.has(i)) pending.push(i);
+        while (pending.length) {
+          if (job.seq !== danmakuSeq || job !== danmakuJob) return;
+          // 上游 total 可能是弹幕池上限（短视频也会返回 100），
+          // 媒体时长确定后只读取实际覆盖范围，避免大量空请求。
+          if (state.mediaDuration > 0) {
+            job.total = Math.min(job.total, Math.ceil(state.mediaDuration / 360));
+            pending = pending.filter(function (n) { return n <= job.total; });
+            job.failed.forEach(function (n) { if (n > job.total) job.failed.delete(n); });
+            if (!pending.length) break;
+          }
+          var current = Math.floor(((state.art && state.art.currentTime) || state.resumePoint || 0) / 360) + 1;
+          pending.sort(function (a, b) { return Math.abs(a - current) - Math.abs(b - current); });
+          var index = pending.shift();
+          try {
+            var data = await api.danmakuSegments(job.cid, index, creds(), job.controller.signal);
+            if (job.seq !== danmakuSeq) return;
+            if (job.fallback) {
+              state.danmaku = []; state.pluginDanmaku = []; job.seen.clear();
+              var plugin = danmakuPlugin();
+              if (plugin) await plugin.load();
+              job.fallback = false;
+            }
+            var list = data.elems.map(normalizeDanmaku).filter(Boolean);
+            await appendDanmaku(job, list);
+            job.loaded.add(index); job.failed.delete(index);
+          } catch (e) {
+            if (job.seq !== danmakuSeq) return;
+            job.failed.add(index);
+          }
+          updateDanmakuStatus(job, 'loading');
+          if (pending.length) await sleep(DANMAKU_SEGMENT_DELAY_MS);
+        }
+        if (!job.failed.size) break;
+        await sleep(600);
+      }
+      if (!job.loaded.size) throw new Error('分段弹幕暂不可用');
+      job.busy = false;
+      updateDanmakuStatus(job, job.failed.size || job.capped ? 'partial' : 'complete');
+    } catch (e) {
+      if (job.seq !== danmakuSeq) return;
       try {
-        data = await api.danmakuSegments(cid, i, creds());
-      } catch (e) {
-        if (mySeq !== danmakuSeq) throw new Error('stale');
-        break; // 后续分段请求失败：保留已拉到的弹幕，不再继续
-      }
-      if (mySeq !== danmakuSeq) throw new Error('stale'); // 已切换视频，中止拉取
-      var elems = (data && data.elems) || [];
-      firstOk = true;
-      for (var j = 0; j < elems.length; j++) {
-        var e = elems[j];
-        var text = String(e.content || '').trim();
-        if (!text) continue;
-        var mode = Number(e.mode) || 1;
-        /*
-         * B 站弹幕模式：1/2/3 滚动、4 底部、5 顶部、6 逆向滚动、7 高级（正文是定位用的
-         * JSON 数组）、8 代码、9 BAS。7 起的正文不是给人读的文字，画布也还原不了它们
-         * 的特效，直接跳过（否则屏幕上会滚过一串 JSON）。
-         */
-        if (mode < 1 || mode > 6) continue;
-        list.push({
-          time: (Number(e.progress) || 0) / 1000, // 毫秒 → 秒
-          mode: mode,
-          size: Number(e.fontsize) || 25,
-          color: Number(e.color) || 0xffffff,
-          text: text
-        });
-      }
-      // 未满 6000 条说明已是最后一包（官方每包最多 6000）
-      if (elems.length < 6000) break;
-      if (i < MAX_DANMAKU_SEGMENTS) await sleep(DANMAKU_SEGMENT_DELAY_MS);
+        if (!job.fallback) {
+          var xmlList = await fetchDanmakuXml(job.cid);
+          if (job.seq !== danmakuSeq) return;
+          await appendDanmaku(job, xmlList);
+          job.fallback = true;
+        }
+      } catch (ignored) { /* 保留已有弹幕，并提供重试入口 */ }
+      job.busy = false;
+      updateDanmakuStatus(job, job.fallback ? 'fallback' : 'failed');
+    } finally {
+      job.busy = false;
     }
-    return firstOk && list.length > 0 ? list : null; // protobuf 返回空 → 让调用方回退 XML
   }
 
   /** 旧 XML 弹幕（仅实时弹幕池，不完整），作为分段接口失败时的兜底 */
   async function fetchDanmakuXml(cid) {
     var xml = await api.danmakuXml(cid, creds());
     var doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('弹幕 XML 格式不正确');
     var items = doc.querySelectorAll('d');
     var list = [];
     for (var i = 0; i < items.length; i++) {
       var p = (items[i].getAttribute('p') || '').split(',');
       var text = (items[i].textContent || '').trim();
-      if (p.length < 4 || !text) continue;
+      if (p.length < 4 || !text || Number(p[1]) < 1 || Number(p[1]) > 6) continue;
       list.push({
         time: parseFloat(p[0]) || 0,
         mode: parseInt(p[1], 10) || 1,
         size: parseInt(p[2], 10) || 25,
-        color: parseInt(p[3], 10) || 0xffffff,
+        color: Number.isFinite(parseInt(p[3], 10)) ? parseInt(p[3], 10) : 0xffffff,
         text: text
       });
     }
@@ -1107,13 +1236,13 @@ window.BiliNestPlayer = (function () {
 
   /** 把内部弹幕格式（B 站 mode/color 数字）转换为插件要求的格式：
    *  { time, text, color: '#rrggbb', mode }
-   *  插件 mode 约定：0 滚动 / 1 底部 / 2 顶部
+   *  插件 mode 约定：0 滚动 / 1 顶部 / 2 底部
    *  （B 站：1 滚动 / 4 底部 / 5 顶部）*/
   function toPluginDanmaku(list) {
     return (list || []).map(function (d) {
-      var mode = d.mode === 5 ? 2 : d.mode === 4 ? 1 : 0; // 顶(5)/底(4) → 插件 top(2)/bottom(1)
+      var mode = d.mode === 5 ? 1 : d.mode === 4 ? 2 : 0; // 插件 1 顶部、2 底部
       var color = '#' + ('000000' + (d.color >>> 0).toString(16)).slice(-6);
-      return { time: d.time, text: d.text, color: color, mode: mode };
+      return { time: d.time === 0 ? 0.001 : d.time, text: d.text, color: color, mode: mode, style: { fontSize: d.size + 'px' } };
     });
   }
 
@@ -1292,10 +1421,26 @@ window.BiliNestPlayer = (function () {
       if (tag.indexOf('mimeType="video/mp4"') < 0) continue;
       var h = /height="(\d+)"/.exec(tag);
       var bw = /bandwidth="(\d+)"/.exec(tag);
+      var fr = /frameRate="([\d.]+)"/.exec(tag);
       if (!h || !bw) continue;
-      out.push({ height: Number(h[1]), bandwidth: Number(bw[1]), bitrate: Number(bw[1]) });
+      out.push({
+        height: Number(h[1]),
+        bandwidth: Number(bw[1]),
+        bitrate: Number(bw[1]),
+        frameRate: fr ? Number(fr[1]) : 0
+      });
     }
     return out;
+  }
+
+  function applyFrameRateHint(reps) {
+    var video = state.art && state.art.video;
+    if (!video) return;
+    var rates = (reps || []).map(function (rep) { return Number(rep.frameRate) || 0; })
+      .filter(function (fps) { return fps >= 1 && fps <= 240; });
+    if (!rates.length) return;
+    rates.sort(function (a, b) { return a - b; });
+    video.dataset.bilinestFrameRate = String(rates[Math.floor(rates.length / 2)]);
   }
 
   /** 按设置算出的"初始码率"：交给 dash.js 之前用，避免初始化阶段切流 */
@@ -1310,6 +1455,64 @@ window.BiliNestPlayer = (function () {
   function loadPlayRate() {
     var v = Number((store && store.get && store.get('playRate')) || 1);
     return PLAY_RATES.indexOf(v) >= 0 ? v : 1;
+  }
+
+  /**
+   * 全局视频缓存偏好（只作用于 DASH 内存缓冲，不写磁盘）。
+   * bufferToKeep 是回看时保留的秒数；bufferPruningInterval 是 dash.js 检查并清理旧缓冲的秒数。
+   */
+  function cacheDashSettings(player) {
+    var limitMB = Number(store && store.get && store.get('cacheLimitMB'));
+    var cleanup = Number(store && store.get && store.get('cacheCleanupMinutes'));
+    if (!isFinite(limitMB) || limitMB <= 0) limitMB = 512;
+    if (!isFinite(cleanup) || cleanup <= 0) cleanup = 5;
+    limitMB = Math.max(64, Math.min(4096, limitMB));
+    cleanup = Math.max(1, Math.min(43200, cleanup));
+    /*
+     * Dash.js 只公开“缓冲时长”设置，没有按字节 remove 的稳定接口。
+     * 这里用当前视频 + 音频码率把 MB 预算换算成可保留时长；前向预缓冲
+     * 按 dash.js 默认上限预留 60 秒，其余时间作为回看缓存上限。
+     * 因此界面上的容量是预算值，MediaSource 本身仍由浏览器做最终配额管理。
+     */
+    var videoBps = 0;
+    var audioBps = 0;
+    try {
+      var vList = player && player.getBitrateInfoListFor ? player.getBitrateInfoListFor('video') : [];
+      var vQ = player && player.getQualityFor ? player.getQualityFor('video') : 0;
+      for (var i = 0; i < (vList || []).length; i++) {
+        if (vList[i].qualityIndex === vQ) {
+          videoBps = Number(vList[i].bitrate || vList[i].bandwidth || 0);
+          break;
+        }
+      }
+      var aList = player && player.getBitrateInfoListFor ? player.getBitrateInfoListFor('audio') : [];
+      if (aList && aList.length) audioBps = Number(aList[0].bitrate || aList[0].bandwidth || 0);
+    } catch (e) { /* 初始化早期拿不到档位：用保守估算，STREAM_INITIALIZED 后会再算一次 */ }
+    if (!videoBps) videoBps = 4 * 1000 * 1000;
+    if (!audioBps) audioBps = 128 * 1000;
+    var budgetSeconds = limitMB * 1024 * 1024 * 8 / (videoBps + audioBps);
+    var forwardReserve = 60;
+    var keepSeconds = Math.max(15, Math.round(budgetSeconds - forwardReserve));
+    return {
+      streaming: {
+        buffer: {
+          bufferToKeep: keepSeconds,
+          bufferPruningInterval: Math.round(cleanup * 60),
+          avoidCurrentTimeRangePruning: false
+        }
+      }
+    };
+  }
+
+  function applyCacheSettingsToPlayer(player) {
+    if (!player || typeof player.updateSettings !== 'function') return;
+    try { player.updateSettings(cacheDashSettings(player)); } catch (e) {
+      console.warn('[bilinest][dash] 缓存设置应用失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function applyCacheSettings() {
+    applyCacheSettingsToPlayer(state.art && state.art.dash);
   }
 
   /** 倍速的显示文本：0.5 / 0.75 / 1.0 / 1.25 …（末尾不留多余的 0） */
@@ -1604,6 +1807,9 @@ window.BiliNestPlayer = (function () {
 
   /* ---------------- 停止 ---------------- */
   function reset() {
+    if (danmakuJob) { danmakuJob.controller.abort(); danmakuJob = null; }
+    var dmStatus = els.player && els.player.querySelector('.danmaku-status');
+    if (dmStatus) dmStatus.remove();
     state.playing = false;
     stopStallWatch();
     clearPendingRetry();
@@ -1613,6 +1819,7 @@ window.BiliNestPlayer = (function () {
     state.kind = '';
     state.bvid = '';
     state.cid = '';
+    state.mediaDuration = 0;
     state.mpdUrl = null;
     state.qn = 0;
     state.qualities = [];
@@ -1636,6 +1843,7 @@ window.BiliNestPlayer = (function () {
     state.qualityTries = 0;
     state.pendingQuality = null;
     if (state.art) {
+      if (state.art.video && state.art.video.dataset) delete state.art.video.dataset.bilinestFrameRate;
       try { state.art.pause(); } catch (e) { /* ignore */ }
       if (state.art.mpdBlobUrl) {
         try { URL.revokeObjectURL(state.art.mpdBlobUrl); } catch (e) { /* ignore */ }
@@ -1670,6 +1878,23 @@ window.BiliNestPlayer = (function () {
     load: load,
     loadLocal: loadLocal,
     stop: stop,
+    /** 插件用：拿到 ArtPlayer 实例（还没创建时返回 null） */
+    getArt: function () { return state.art; },
+    /**
+     * 插件用：播放器实例创建好时回调；已经创建则立即调用。
+     * 返回取消函数。
+     */
+    onReady: function (fn) {
+      if (typeof fn !== 'function') return function () {};
+      if (state.art) {
+        try { fn(state.art); } catch (e) { /* ignore */ }
+        return function () {};
+      }
+      readyHandlers.push(fn);
+      return function () {
+        readyHandlers = readyHandlers.filter(function (f) { return f !== fn; });
+      };
+    },
     getVideo: function () {
       // 供应用层读取播放进度 / 时长；ArtPlayer 初始化前返回 null
       return state.art ? state.art.template.$video : null;
@@ -1709,6 +1934,8 @@ window.BiliNestPlayer = (function () {
     },
     /** 设置里改了"默认清晰度"：正在播的话立刻切过去（详见 applyDefaultQuality） */
     applyDefaultQuality: function () { applyDefaultQuality(); },
+    /** 设置里改了全局缓存上限 / 定时清理：立即应用到当前 DASH 播放器 */
+    applyCacheSettings: function () { applyCacheSettings(); },
     /** 设置里改了"默认显示弹幕"：立刻应用（控制条图标也会同步） */
     applyDanmakuDefault: function () { applyDanmakuDefault(); },
     /** 设置里改了"默认开启字幕"：当前视频有字幕就立刻切 */

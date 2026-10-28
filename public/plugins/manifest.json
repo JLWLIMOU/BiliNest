@@ -1,0 +1,59 @@
+[
+  {
+    "id": "frame-step",
+    "name": "逐帧播放",
+    "icon": "frame-step",
+    "version": "1.1.0",
+    "description": "暂停后按一帧前后移动，自动检测真实帧率；也可以用 , 和 . 快捷键。",
+    "entry": "plugins/frame-step.js",
+    "settings": [
+      {
+        "key": "mode",
+        "type": "select",
+        "label": "界面模式",
+        "default": "professional",
+        "options": [
+          { "value": "professional", "label": "专业模式（逐帧工作台）" },
+          { "value": "simple", "label": "简洁模式（仅控制条按钮与快捷键）" }
+        ]
+      },
+      {
+        "key": "fallbackFps",
+        "type": "select",
+        "label": "备用帧率",
+        "default": "30",
+        "options": [
+          { "value": "24", "label": "24 fps" },
+          { "value": "25", "label": "25 fps" },
+          { "value": "30", "label": "30 fps" },
+          { "value": "50", "label": "50 fps" },
+          { "value": "60", "label": "60 fps" }
+        ]
+      },
+      {
+        "key": "prevKey",
+        "type": "shortcut",
+        "label": "上一帧",
+        "default": ","
+      },
+      {
+        "key": "nextKey",
+        "type": "shortcut",
+        "label": "下一帧",
+        "default": "."
+      },
+      {
+        "key": "prevSecondKey",
+        "type": "shortcut",
+        "label": "上一秒",
+        "default": "["
+      },
+      {
+        "key": "nextSecondKey",
+        "type": "shortcut",
+        "label": "下一秒",
+        "default": "]"
+      }
+    ]
+  }
+]

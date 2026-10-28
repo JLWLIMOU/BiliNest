@@ -826,6 +826,8 @@ async function handleSubtitleProxy(res, url) {
  *     Referer + UA），并把响应（含 Range / 206 分片）原样转发给播放器。
  * ------------------------------------------------------------------ */
 const VIDEO_HOST_OK = (host) =>
+  // playurl 在海外出口会返回此 Akamai 主机；只放行已确认的精确域名。
+  /^upos-hz-mirrorakam\.akamaized\.net$/i.test(host) ||
   /(^|\.)bilivideo\.com$/i.test(host) ||
   /(^|\.)bilivideo\.cn$/i.test(host) ||
   /(^|\.)mcdn\.bilivideo\.cn$/i.test(host) ||
@@ -1036,6 +1038,7 @@ function readVarint(buf, pos) {
   let shift = 0n;
   let byte;
   do {
+    if (pos >= buf.length || shift >= 70n) throw new Error('Invalid protobuf varint');
     byte = buf[pos++];
     result |= BigInt(byte & 0x7f) << shift;
     shift += 7n;
@@ -1053,6 +1056,7 @@ function parseProtobufFields(buf) {
     pos = tag.pos;
     const field = Number(tag.value >> 3n);
     const wireType = Number(tag.value & 7n);
+    if (!field) throw new Error('Invalid protobuf field');
     let value;
     if (wireType === 0) {
       const v = readVarint(buf, pos);
@@ -1062,6 +1066,7 @@ function parseProtobufFields(buf) {
       const len = readVarint(buf, pos);
       pos = len.pos;
       const l = Number(len.value);
+      if (!Number.isSafeInteger(l) || l < 0 || pos + l > n) throw new Error('Truncated protobuf field');
       value = buf.subarray(pos, pos + l);
       pos += l;
     } else if (wireType === 1) {
@@ -1071,8 +1076,9 @@ function parseProtobufFields(buf) {
       value = buf.subarray(pos, pos + 4);
       pos += 4;
     } else {
-      break; // 不支持的 wire type，停止解析避免死循环
+      throw new Error('Unsupported protobuf wire type');
     }
+    if (pos > n) throw new Error('Truncated protobuf field');
     (fields[field] || (fields[field] = [])).push({ wireType, value });
   }
   return fields;
@@ -1084,7 +1090,7 @@ function decodeDmSeg(buf) {
     top = parseProtobufFields(Buffer.from(buf));
   } catch (e) {
     log('[dm-seg] 解析失败：' + e.message);
-    return [];
+    throw e;
   }
   const elems = top[1] || []; // 字段 1：repeated DanmakuElem（长度型）
   const out = [];
@@ -1101,7 +1107,7 @@ function decodeDmSeg(buf) {
         const it = f[fn] && f[fn][0];
         return it && it.wireType === 2 ? Buffer.from(it.value).toString('utf8') : '';
       };
-      const id = vInt(1);
+      const id = f[1] && f[1][0].wireType === 0 ? String(f[1][0].value) : '';
       const idStr = vStr(12);
       out.push({
         id: idStr || (id != null ? String(id) : ''),
@@ -1122,7 +1128,7 @@ function decodeDmSeg(buf) {
         colorful: vInt(24) != null ? vInt(24) : 0,
       });
     } catch (e) {
-      /* 单条弹幕解析失败则跳过，避免整包失败 */
+      throw new Error('Invalid danmaku element: ' + e.message);
     }
   }
   return out;
@@ -1132,12 +1138,13 @@ function decodeDmSeg(buf) {
  * 弹幕分段接口（protobuf → JSON）：见原 1.5 节说明
  * ------------------------------------------------------------------ */
 async function handleDanmakuSegments(req, res, url) {
+  const metadata = url.pathname === '/api/danmaku/meta';
   if (!rateLimitOk(req.socket.remoteAddress || 'local')) {
     return sendJson(res, 429, { code: -429, message: '请求过于频繁，请稍后再试' });
   }
   const cid = String(url.searchParams.get('cid') || '').trim();
   const idx = parseInt(url.searchParams.get('segment_index') || '0', 10);
-  if (!/^\d+$/.test(cid) || !Number.isInteger(idx) || idx < 1) {
+  if (!/^\d+$/.test(cid) || (!metadata && (!Number.isInteger(idx) || idx < 1))) {
     return sendJson(res, 400, { code: -400, message: '参数错误：需要合法的 cid 与 segment_index' });
   }
   const cookie = String(req.headers['x-bili-cookie'] || '');
@@ -1148,11 +1155,15 @@ async function handleDanmakuSegments(req, res, url) {
   });
 
   const attempts = [];
-  const signedQuery = await wbiSignQuery(params);
-  if (signedQuery) {
+  if (metadata) {
+    params.delete('segment_index');
+    attempts.push({ path: '/x/v2/dm/web/view', qs: params.toString() });
+  }
+  const signedQuery = metadata ? null : await wbiSignQuery(params);
+  if (!metadata && signedQuery) {
     attempts.push({ path: '/x/v2/dm/wbi/web/seg.so', qs: signedQuery });
   }
-  attempts.push({ path: '/x/v2/dm/web/seg.so', qs: params.toString() });
+  if (!metadata) attempts.push({ path: '/x/v2/dm/web/seg.so', qs: params.toString() });
 
   let lastErr = '';
   for (const a of attempts) {
@@ -1170,8 +1181,8 @@ async function handleDanmakuSegments(req, res, url) {
     try {
       const upstream = await fetchDanmakuUpstream(`https://api.bilibili.com${a.path}?${a.qs}`, headers);
       // B 站 CDN 对“该分段没有更多弹幕”返回 304（Not Modified，无响应体）。
-      // 这属于正常结束信号，不是错误：返回空包，前端据此停止继续拉取。
-      if (upstream.status === 304) {
+      // 仅表示当前段为空，前端仍需读取元数据规定的后续分段。
+      if (!metadata && upstream.status === 304) {
         log(`[dm-seg] cid=${cid} seg=${idx} empty(304)`);
         return sendJson(res, 200, { code: 0, message: '0', data: { elems: [] } });
       }
@@ -1180,7 +1191,16 @@ async function handleDanmakuSegments(req, res, url) {
         continue;
       }
       const buf = Buffer.from(await upstream.arrayBuffer());
-      // 空包 = 该分段没有弹幕（通常意味着已经到末尾）
+      if (metadata) {
+        const fields = parseProtobufFields(buf);
+        const config = fields[4] && fields[4][0];
+        const seg = config && config.wireType === 2 ? parseProtobufFields(config.value) : {};
+        const total = seg[2] && Number(seg[2][0].value);
+        const closed = fields[1] && fields[1][0].value === 1n;
+        if (!closed && (!Number.isSafeInteger(total) || total < 1)) throw new Error('Invalid segment count');
+        return sendJson(res, 200, { code: 0, data: { total: closed ? 0 : total, closed: !!closed } });
+      }
+      // 空包仅表示当前时间段没有弹幕。
       const elems = buf.length ? decodeDmSeg(buf) : [];
       log(
         `[dm-seg] cid=${cid} seg=${idx} elems=${elems.length}` +
@@ -2061,7 +2081,7 @@ const server = http.createServer((req, res) => {
       // 字幕代理（仅限 hdslb.com）
       if (url.pathname === '/api/subtitle') return await handleSubtitleProxy(res, url);
       // 弹幕分段（protobuf 解码为 JSON，见 1.5 节）
-      if (url.pathname === '/api/danmaku/segments') return await handleDanmakuSegments(req, res, url);
+      if (url.pathname === '/api/danmaku/segments' || url.pathname === '/api/danmaku/meta') return await handleDanmakuSegments(req, res, url);
       // DASH MPD（B 站 playurl → 标准 MPD，供 dash.js 播放）
       if (url.pathname === '/api/dash.mpd') return await handleDashMpd(req, res, url);
       // 视频流代理（B 站 CDN 防盗链：浏览器直连会被 403，见 handleVideoProxy）

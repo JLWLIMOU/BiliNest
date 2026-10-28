@@ -192,7 +192,7 @@ window.BiliNestAPI = (function () {
    * 并把 protobuf 二进制解码为 JSON；每 6 分钟一包、每包最多 6000 条。
    * @returns {Promise<{elems: Array<{progress,mode,fontsize,color,content}>}>}
    */
-  async function danmakuSegments(cid, segmentIndex, creds) {
+  async function danmakuSegments(cid, segmentIndex, creds, signal) {
     var base = backendBase !== null ? backendBase : '';
     var qs =
       'cid=' + encodeURIComponent(cid) +
@@ -201,7 +201,8 @@ window.BiliNestAPI = (function () {
     var c = creds || {};
     if (c.cookie) headers['X-Bili-Cookie'] = c.cookie;
     if (c.sid) headers['X-Bilinest-Sid'] = c.sid;
-    var res = await fetch(base + '/api/danmaku/segments?' + qs, { headers: headers });
+    var endpoint = segmentIndex === null ? 'meta' : 'segments';
+    var res = await fetch(base + '/api/danmaku/' + endpoint + '?' + qs, { headers: headers, signal: signal });
     var json = null;
     try {
       json = await res.json();
@@ -211,7 +212,8 @@ window.BiliNestAPI = (function () {
     if (!res.ok || (json && json.code !== undefined && json.code !== 0)) {
       throw new Error((json && json.message) || '弹幕分段请求失败（HTTP ' + res.status + '）');
     }
-    return (json && json.data) || { elems: [] };
+    if (!json || !json.data || (segmentIndex !== null && !Array.isArray(json.data.elems))) throw new Error('弹幕响应格式不正确');
+    return json.data;
   }
 
   /**

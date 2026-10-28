@@ -44,6 +44,9 @@
     btnTheme: document.getElementById('btnTheme'),
     btnAccount: document.getElementById('btnAccount'),
     btnHome: document.getElementById('btnHome'),
+    pluginLauncher: document.getElementById('pluginLauncher'),
+    btnPluginLauncher: document.getElementById('btnPluginLauncher'),
+    pluginLauncherRail: document.getElementById('pluginLauncherRail'),
     btnBackHome: document.getElementById('btnBackHome'),
     btnBack: document.getElementById('btnBack'),
     biliFrame: document.getElementById('biliFrame'),
@@ -101,7 +104,8 @@
     progressCtx: null,       // 观看进度上下文
     seriesInfo: null,        // 当前播放视频的列表（剧集）信息
     jumpToBvid: null,        // 从内容源搜索跳转到收藏夹后要定位高亮的视频
-    jumpBusy: false          // 防止定位翻页循环重入
+    jumpBusy: false,         // 防止定位翻页循环重入
+    pluginLauncherOpen: false
   };
 
   var videoInfoCache = new Map(); // bvid -> { at, data }
@@ -1151,9 +1155,9 @@
       els.dashboard.innerHTML =
         '<div class="empty" style="padding:90px 20px">' +
           '<p class="empty-title">还没有学习内容</p>' +
-          '<p>点击右上角「内容源」：把收藏夹加入收藏夹库、粘贴单个视频链接，或选择本地视频。</p>' +
+          '<p>点击右上角「源」：把收藏夹加入收藏夹库、粘贴单个视频链接，或选择本地视频。</p>' +
           '<div class="row">' +
-            '<button type="button" id="btnEmptyAction" class="btn primary">打开内容源</button>' +
+            '<button type="button" id="btnEmptyAction" class="btn primary">打开源</button>' +
             '<button type="button" id="btnEmptyAddUp" class="btn ghost">添加 UP主</button>' +
           '</div>' +
         '</div>';
@@ -1171,10 +1175,9 @@
         '<button type="button" class="dash-tab' + (tab === t.key ? ' active' : '') + (t.custom ? ' custom' : '') + '"' +
           ' data-dash-tab="' + esc(t.key) + '"' +
           (t.custom
-            ? ' data-tab-custom="' + esc(t.key) + '" title="双击重命名，按住可拖动排序"'
+            ? ' data-tab-custom="' + esc(t.key) + '" aria-haspopup="menu" title="右键打开操作菜单，双击重命名，按住可拖动排序"'
             : '') + '>' +
           '<span class="dash-tab-label">' + esc(t.label) + '</span>' +
-          (t.custom ? '<span class="dash-tab-more" data-tab-menu="' + esc(t.key) + '" title="标签页操作">⋯</span>' : '') +
         '</button>';
       if (t.custom) custHtml += btnHtml;
       else sysHtml += btnHtml;
@@ -1452,7 +1455,7 @@
   function onTabPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     var btn = e.target.closest('.dash-tab.custom[data-tab-custom]');
-    if (!btn || e.target.closest('.dash-tab-more') || e.target.closest('.dash-tab-input')) return;
+    if (!btn || e.target.closest('.dash-tab-input')) return;
     tabPending = {
       id: btn.dataset.tabCustom,
       el: btn,
@@ -2007,7 +2010,7 @@
     if (!items.length) {
       return (
         '<section class="dash-section">' +
-          '<div class="empty-inline">视频库还是空的 —— 在「内容源」里粘贴视频链接，或把收藏夹里的视频加进来。</div>' +
+          '<div class="empty-inline">视频库还是空的 —— 在「源」里粘贴视频链接，或把收藏夹里的视频加进来。</div>' +
         '</section>'
       );
     }
@@ -2046,8 +2049,8 @@
     var body;
     if (!folders.length) {
       body =
-        '<div class="empty-inline"><b>收藏夹库</b>还是空的 —— 在「内容源」的收藏夹列表中点击「加入收藏夹库」即可显示在这里。<br>' +
-        '也可以先在「内容源」里直接观看某个收藏夹的视频。</div>';
+        '<div class="empty-inline"><b>收藏夹库</b>还是空的 —— 在「源」的收藏夹卡片上点击「＋」即可加入收藏夹库。<br>' +
+        '也可以先在「源」里直接打开某个收藏夹。</div>';
     } else {
       var LIMIT = 12;
       var visible = folders.slice(0, LIMIT);
@@ -2512,28 +2515,69 @@
   }
 
   /** 把收藏夹加入/移出“收藏夹库” */
+  function addStudyFolder(folderId) {
+    var folders = store.get('studyFolders') || [];
+    if (folders.some(function (s) { return String(s.id) === String(folderId); })) return true;
+    var folder = state.folders.find(function (f) { return String(f.id) === String(folderId); });
+    if (!folder) return false;
+    folders.unshift({
+      id: folder.id,
+      title: folder.title,
+      cover: (folder.cover || '').replace(/^http:\/\//i, 'https://'),
+      mediaCount: folder.media_count || 0,
+      addedAt: Date.now(),
+      stars: 0
+    });
+    store.set({ studyFolders: folders });
+    toast('已加入收藏夹库「' + folder.title + '」', 'success');
+    if (document.getElementById('folderList')) loadFoldersIntoModal();
+    if (state.currentView === 'dashboard') renderDashboard();
+    return true;
+  }
+
   function toggleStudyFolder(folderId) {
     var folders = store.get('studyFolders') || [];
-    var folder = state.folders.find(function (f) { return String(f.id) === String(folderId); });
     var idx = folders.findIndex(function (s) { return String(s.id) === String(folderId); });
     if (idx >= 0) {
       folders.splice(idx, 1);
       store.set({ studyFolders: folders });
       toast('已从收藏夹库移除');
-    } else if (folder) {
-      folders.unshift({
-        id: folder.id,
-        title: folder.title,
-        cover: (folder.cover || '').replace(/^http:\/\//i, 'https://'),
-        mediaCount: folder.media_count || 0,
-        addedAt: Date.now(),
-        stars: 0
-      });
-      store.set({ studyFolders: folders });
-      toast('已加入收藏夹库「' + name + '」', 'success');
+    } else addStudyFolder(folderId);
+  }
+
+  async function addFolderToTab(folderId, tabId) {
+    var folder = state.folders.find(function (f) { return String(f.id) === String(folderId); });
+    var tab = findCustomTab(tabId);
+    if (!folder || !tab || !addStudyFolder(folderId)) return;
+    var list = customTabs();
+    var target = list.find(function (t) { return String(t.id) === String(tabId); });
+    if (!target) return;
+    if (!tabHasItem(target, 'folder', folderId)) {
+      target.items = target.items || [];
+      target.items.push({ kind: 'folder', id: String(folderId) });
+      store.set({ customTabs: list });
+      toast('已加入「' + target.name + '」', 'success');
     }
     if (document.getElementById('folderList')) loadFoldersIntoModal();
     if (state.currentView === 'dashboard') renderDashboard();
+  }
+
+  function openFolderTabChooser(folderId, anchor) {
+    var items = customTabs().map(function (tab) {
+      return {
+        label: '加入「' + tab.name + '」',
+        onClick: function () { addFolderToTab(folderId, tab.id); }
+      };
+    });
+    items.push({
+      label: '＋ 新建标签页并加入',
+      note: true,
+      onClick: function () {
+        createCustomTab();
+        addFolderToTab(folderId, state.activeDashTab);
+      }
+    });
+    openActionMenu(anchor, items);
   }
 
   /* ---------------- 观看记录与续播 ---------------- */
@@ -3400,7 +3444,7 @@
       }
       renderEmpty(
         state.activeFolder ? '这个收藏夹里还没有视频' : '还没有视频',
-        state.activeFolder ? '' : '点击「内容源」添加单个视频或本地视频',
+        state.activeFolder ? '' : '点击「源」添加单个视频或本地视频',
         state.activeFolder ? null : 'source'
       );
       return;
@@ -3462,7 +3506,7 @@
   function renderEmpty(title, sub, actionKind) {
     var btn = '';
     if (actionKind === 'source') {
-      btn = '<button type="button" id="btnEmptyAction" class="btn primary">打开内容源</button>';
+      btn = '<button type="button" id="btnEmptyAction" class="btn primary">打开源</button>';
     } else if (actionKind === 'settings') {
       btn = '<button type="button" id="btnEmptyAction" class="btn primary">前往设置</button>';
     }
@@ -3770,6 +3814,7 @@
         : 0;
     try {
       await BiliNestPlayer.load(bvid, cid, resumeSec, {
+        duration: ((state.episodes || []).find(function (ep) { return String(ep.cid) === String(cid); }) || {}).duration,
         poster: (av.cover || av.pic || '').replace(/^http:\/\//i, 'https://')
       });
     } catch (e) {
@@ -4193,12 +4238,12 @@
     state.jumpToBvid = null; // 打开内容源时取消未完成的收藏夹定位
     var login = store.get('login');
     openModal(
-      '<div class="modal-head"><h2>内容源</h2><button type="button" class="icon-btn" data-close aria-label="关闭">×</button></div>' +
+      '<div class="modal-head"><h2>源</h2><button type="button" class="icon-btn" data-close aria-label="关闭">×</button></div>' +
       '<div class="modal-body">' +
         '<input id="sourceSearch" class="search-input" type="search" placeholder="搜索收藏夹 / 收藏夹内的视频…" autocomplete="off" value="' + esc(state.sourceQuery) + '">' +
-        '<section><h3>收藏夹</h3>' +
+        '<section><h3>我的收藏夹</h3>' +
           (login
-            ? '<div id="folderList" class="folder-list"><p class="muted">加载中…</p></div>'
+            ? '<div id="folderList" class="source-folder-grid"><p class="muted">加载中…</p></div>'
             : '<p class="muted">尚未登录，请先到「设置」完成 B 站登录，才能读取收藏夹。</p>') +
           '<div id="folderVideoResults" class="folder-video-results"></div>' +
         '</section>' +
@@ -4215,11 +4260,40 @@
           '</div>' +
         '</section>' +
       '</div>',
-      { wide: true }
+      { wide: true, cls: 'modal-source' }
     );
     bindClose();
     bindSourceModalEvents();
     if (login) loadFoldersIntoModal();
+  }
+
+  function sourceFolderCard(folder, study) {
+    var cover = (folder.cover || '').replace(/^http:\/\//i, 'https://');
+    var count = folder.media_count != null ? folder.media_count : folder.mediaCount;
+    var hasTabs = customTabs().length > 0;
+    var libraryControl = study
+      ? '<span class="source-folder-state checked" title="已在收藏夹库" aria-label="已在收藏夹库">✓</span>'
+      : '<button type="button" class="source-folder-state add" data-source-folder-add="' + esc(folder.id) +
+        '" title="加入收藏夹库" aria-label="加入收藏夹库">＋</button>';
+    return '<article class="card folder-card source-folder-card' + (cover ? '' : ' card--flat') +
+      '" data-folder="' + esc(folder.id) + '" title="打开「' + esc(folder.title) + '」">' +
+        libraryControl +
+        (cover ? '<div class="card-cover"><img src="' + esc(cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></div>' : '') +
+        '<div class="card-body">' +
+          '<div class="source-folder-title-row">' +
+            '<h3 class="card-title">' + esc(folder.title) + '</h3>' +
+          '</div>' +
+          '<div class="card-meta">' +
+            '<span class="muted">' + (count != null ? count + ' 个视频' : '收藏夹') + '</span>' +
+            (study ? starControl(folder.id, study.stars || 0, 'modal-folder') : '') +
+          '</div>' +
+          (hasTabs
+            ? '<div class="source-folder-actions">' +
+                '<button type="button" class="source-folder-tab-add" data-source-folder-tab="' + esc(folder.id) + '">添加到</button>' +
+              '</div>'
+            : '') +
+        '</div>' +
+      '</article>';
   }
 
   async function loadFoldersIntoModal() {
@@ -4230,7 +4304,6 @@
         state.folders = await api.folders(store.get('login').mid, creds());
         state.foldersFetchedAt = Date.now();
       }
-      var current = store.get('source');
       if (!state.folders.length) {
         listEl.innerHTML = '<p class="muted">还没有创建任何收藏夹。</p>';
         return;
@@ -4245,20 +4318,8 @@
         return;
       }
       listEl.innerHTML = folders.map(function (f) {
-        var active = current && current.kind === 'folder' && String(current.id) === String(f.id);
-        var count = f.media_count != null ? f.media_count : '';
         var study = (store.get('studyFolders') || []).find(function (s) { return String(s.id) === String(f.id); });
-        return (
-          '<div class="folder-row' + (active ? ' active' : '') + '" data-folder="' + esc(f.id) + '">' +
-            '<div class="folder-info">' +
-              '<span class="folder-name">' + esc(f.title) + '</span>' +
-              '<span class="folder-count">' + esc(count ? count + ' 个视频' : '') + '</span>' +
-            '</div>' +
-            starControl(f.id, study ? study.stars : 0, 'modal-folder') +
-            '<button type="button" class="btn ghost small" data-folder-use="' + esc(f.id) + '">' + (active ? '当前' : '使用') + '</button>' +
-            '<button type="button" class="btn ghost small' + (study ? ' on' : '') + '" data-folder-study="' + esc(f.id) + '" title="' + (study ? '从收藏夹库移除' : '加入收藏夹库') + '">' + (study ? '已在收藏夹库' : '加入收藏夹库') + '</button>' +
-          '</div>'
-        );
+        return sourceFolderCard(f, study);
       }).join('');
     } catch (e) {
       listEl.innerHTML = '<p class="muted">收藏夹加载失败：' + esc(e.message) + '</p>';
@@ -4441,6 +4502,16 @@
     var folderList = document.getElementById('folderList');
     if (folderList) {
       folderList.addEventListener('click', function (e) {
+        var addFolderBtn = e.target.closest('[data-source-folder-add]');
+        if (addFolderBtn) {
+          addStudyFolder(addFolderBtn.dataset.sourceFolderAdd);
+          return;
+        }
+        var addTabBtn = e.target.closest('[data-source-folder-tab]');
+        if (addTabBtn) {
+          openFolderTabChooser(addTabBtn.dataset.sourceFolderTab, addTabBtn);
+          return;
+        }
         var useBtn = e.target.closest('[data-folder-use]');
         if (useBtn) {
           var folder = state.folders.find(function (f) { return String(f.id) === String(useBtn.dataset.folderUse); });
@@ -4812,6 +4883,8 @@
     { key: 'login', label: '登录与授权' },
     { key: 'general', label: '外观' },
     { key: 'play', label: '播放' },
+    { key: 'shortcuts', label: '快捷键' },
+    { key: 'plugins', label: '插件' },
     { key: 'data', label: '数据' },
     { key: 'about', label: '关于' }
   ];
@@ -4835,6 +4908,464 @@
     }
   }
 
+  function pluginShortcutLabel(key) {
+    return window.BiliNestShortcuts
+      ? window.BiliNestShortcuts.displayKey(key)
+      : key;
+  }
+
+  function normalizePluginShortcut(key) {
+    return window.BiliNestShortcuts
+      ? window.BiliNestShortcuts.normalizeKey(key)
+      : (typeof key === 'string' && /^[A-Z]$/.test(key) ? key.toLowerCase() : key);
+  }
+
+  function shortcutBindings() {
+    var out = [];
+    if (window.BiliNestShortcuts) {
+      BiliNestShortcuts.fields().forEach(function (field) {
+        out.push({
+          id: 'native:' + field.id,
+          nativeId: field.id,
+          group: '软件快捷键',
+          owner: 'BiliNest',
+          label: field.label,
+          key: field.key
+        });
+      });
+    }
+    if (window.BiliNestPlugins) {
+      BiliNestPlugins.list().forEach(function (plugin) {
+        var values = BiliNestPlugins.getSettings(plugin.id);
+        ((plugin.settings || [])).forEach(function (field) {
+          if (!field || field.type !== 'shortcut' || !field.key) return;
+          out.push({
+            id: 'plugin:' + plugin.id + ':' + field.key,
+            pluginId: plugin.id,
+            pluginKey: field.key,
+            group: plugin.name || plugin.id,
+            owner: plugin.name || plugin.id,
+            label: field.label || field.key,
+            key: normalizePluginShortcut(values[field.key] !== undefined ? values[field.key] : field.default)
+          });
+        });
+      });
+    }
+    return out;
+  }
+
+  function shortcutConflict(key, exceptId) {
+    var wanted = normalizePluginShortcut(key);
+    var binds = shortcutBindings();
+    for (var i = 0; i < binds.length; i++) {
+      if (binds[i].id === exceptId) continue;
+      if (normalizePluginShortcut(binds[i].key) === wanted) return binds[i];
+    }
+    return null;
+  }
+
+  function shortcutInputValue(input) {
+    if (input.dataset.nativeShortcut) {
+      return BiliNestShortcuts.getNative()[input.dataset.nativeShortcut] || '';
+    }
+    var values = BiliNestPlugins.getSettings(input.dataset.pluginId);
+    return values[input.dataset.pluginKey] || '';
+  }
+
+  function refreshShortcutInputs() {
+    var inputs = els.modalRoot.querySelectorAll('[data-plugin-shortcut], [data-native-shortcut]');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].value = pluginShortcutLabel(shortcutInputValue(inputs[i]));
+    }
+  }
+
+  function pluginLauncherIcon(plugin) {
+    if (plugin.icon === 'frame-step') {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<rect x="3" y="5" width="18" height="14" rx="2"></rect>' +
+        '<path d="M7 5v14M17 5v14"></path>' +
+        '<path d="M10 9l4 3-4 3z" fill="currentColor" stroke="none"></path>' +
+      '</svg>';
+    }
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"></path>' +
+    '</svg>';
+  }
+
+  function setPluginLauncherOpen(open, restoreFocus) {
+    if (!els.pluginLauncher || !els.btnPluginLauncher || !els.pluginLauncherRail) return;
+    state.pluginLauncherOpen = !!open;
+    store.set({ pluginLauncherOpen: state.pluginLauncherOpen });
+    els.pluginLauncher.classList.toggle('open', state.pluginLauncherOpen);
+    els.btnPluginLauncher.setAttribute('aria-expanded', state.pluginLauncherOpen ? 'true' : 'false');
+    els.pluginLauncherRail.inert = !state.pluginLauncherOpen;
+    els.pluginLauncherRail.setAttribute('aria-hidden', state.pluginLauncherOpen ? 'false' : 'true');
+    if (restoreFocus && !state.pluginLauncherOpen) els.btnPluginLauncher.focus();
+  }
+
+  function renderPluginLauncher() {
+    if (!window.BiliNestPlugins || !els.pluginLauncherRail || !els.btnPluginLauncher) return;
+    var list = BiliNestPlugins.list();
+    var enabled = list.filter(function (plugin) { return BiliNestPlugins.isEnabled(plugin.id); });
+    els.btnPluginLauncher.classList.toggle('has-enabled', enabled.length > 0);
+    els.btnPluginLauncher.disabled = list.length === 0;
+    els.btnPluginLauncher.setAttribute(
+      'aria-label',
+      list.length
+        ? '插件快捷开关，' + enabled.length + ' 个已启用'
+        : '插件快捷开关，未安装插件'
+    );
+    els.pluginLauncherRail.innerHTML = list.map(function (plugin) {
+      var on = BiliNestPlugins.isEnabled(plugin.id);
+      var name = plugin.name || plugin.id;
+      return '<button type="button" class="plugin-launcher-item' + (on ? ' enabled' : '') + '"' +
+        ' data-plugin-quick="' + esc(plugin.id) + '"' +
+        ' data-plugin-name="' + esc(name) + '"' +
+        ' aria-label="' + esc(name + (on ? '，已启用，点击停用' : '，已停用，点击启用')) + '"' +
+        ' aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        pluginLauncherIcon(plugin) +
+      '</button>';
+    }).join('');
+    var width = list.length ? list.length * 34 + Math.max(0, list.length - 1) * 5 : 0;
+    els.pluginLauncherRail.style.setProperty('--plugin-rail-width', width + 'px');
+    if (!list.length) setPluginLauncherOpen(false);
+    else setPluginLauncherOpen(state.pluginLauncherOpen);
+    var buttons = els.pluginLauncherRail.querySelectorAll('[data-plugin-quick]');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener('click', onPluginLauncherToggle);
+    }
+  }
+
+  async function onPluginLauncherToggle(e) {
+    var button = e.currentTarget;
+    var id = button.dataset.pluginQuick;
+    var on = BiliNestPlugins.isEnabled(id);
+    button.disabled = true;
+    button.classList.add('busy');
+    button.setAttribute('aria-busy', 'true');
+    var result = on ? await BiliNestPlugins.disable(id) : await BiliNestPlugins.enable(id);
+    if (!result || !result.ok) {
+      button.disabled = false;
+      button.classList.remove('busy');
+      button.removeAttribute('aria-busy');
+      toast('插件操作失败：' + ((result && result.message) || '未知错误'), 'error', 6000);
+      return;
+    }
+    renderPluginLauncher();
+    var buttons = els.pluginLauncherRail.querySelectorAll('[data-plugin-quick]');
+    var next = null;
+    for (var i = 0; i < buttons.length; i++) {
+      if (buttons[i].dataset.pluginQuick === id) { next = buttons[i]; break; }
+    }
+    if (next && next.focus) next.focus();
+  }
+
+  function setupPluginLauncher() {
+    if (!els.pluginLauncher || !els.btnPluginLauncher || !els.pluginLauncherRail) return;
+    setPluginLauncherOpen(store.get('pluginLauncherOpen') === true);
+    els.btnPluginLauncher.addEventListener('click', function () {
+      setPluginLauncherOpen(!state.pluginLauncherOpen);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.pluginLauncherOpen) setPluginLauncherOpen(false, true);
+    });
+    BiliNestPlugins.onChange(renderPluginLauncher);
+  }
+
+  function pluginSettingsHtml(p) {
+    var fields = Array.isArray(p.settings) ? p.settings.filter(function (field) {
+      return field && field.key && (field.type === 'shortcut' || field.type === 'select');
+    }) : [];
+    if (!fields.length) return '';
+    var values = BiliNestPlugins.getSettings(p.id);
+    var fieldsHtml = fields.map(function (field) {
+      var value = values[field.key] !== undefined ? values[field.key] : field.default;
+      if (field.type === 'select') {
+        var options = (field.options || []).map(function (option) {
+          return '<option value="' + esc(option.value) + '"' +
+            (String(option.value) === String(value) ? ' selected' : '') + '>' +
+            esc(option.label || option.value) + '</option>';
+        }).join('');
+        return '<label class="plugin-setting plugin-setting-wide">' +
+          '<span class="plugin-setting-label">' + esc(field.label || field.key) + '</span>' +
+          '<select class="select plugin-setting-select" data-plugin-select' +
+            ' data-plugin-id="' + esc(p.id) + '"' +
+            ' data-plugin-key="' + esc(field.key) + '">' + options + '</select>' +
+        '</label>';
+      }
+      return '<label class="plugin-setting">' +
+        '<span class="plugin-setting-label">' + esc(field.label || field.key) + '</span>' +
+        '<input type="text" readonly class="plugin-shortcut-input"' +
+          ' data-plugin-shortcut data-plugin-id="' + esc(p.id) + '"' +
+          ' data-plugin-key="' + esc(field.key) + '"' +
+          ' data-plugin-label="' + esc(field.label || field.key) + '"' +
+          ' value="' + esc(pluginShortcutLabel(value)) + '"' +
+          ' aria-label="' + esc((field.label || field.key) + '快捷键，点击后按新按键') + '">' +
+      '</label>';
+    }).join('');
+    return '<div class="plugin-config" id="plugin-config-' + esc(p.id) + '" data-plugin-config="' + esc(p.id) + '" hidden>' +
+      '<div class="plugin-config-head">' +
+        '<div>' +
+          '<div class="plugin-config-title">' + esc(p.name || p.id) + '设置</div>' +
+          '<div class="plugin-config-desc">快捷键只在播放页生效。</div>' +
+        '</div>' +
+        '<button type="button" class="plugin-reset" data-plugin-reset="' + esc(p.id) + '">恢复默认</button>' +
+      '</div>' +
+      '<div class="plugin-setting-grid">' + fieldsHtml + '</div>' +
+      '<p class="plugin-config-note">专业模式会在播放页增加逐帧工作台；简洁模式保留控制条按钮与快捷键。支持帧回调的浏览器会自动检测帧率，其它浏览器优先读取视频帧率信息并使用备用帧率。点击按键框后按下新的单键即可，Esc 取消。</p>' +
+    '</div>';
+  }
+
+  function pluginDefaults(id) {
+    var list = BiliNestPlugins.list();
+    var plugin = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) { plugin = list[i]; break; }
+    }
+    var out = {};
+    ((plugin && plugin.settings) || []).forEach(function (field) {
+      if (field && field.key) out[field.key] = field.default;
+    });
+    return out;
+  }
+
+  function onPluginShortcutKey(e) {
+    var input = e.currentTarget;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      input.blur();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Dead', 'Process'].indexOf(e.key) >= 0) return;
+
+    var key = normalizePluginShortcut(e.key);
+    if (!key || ['Enter', 'Escape', 'Tab'].indexOf(key) >= 0) {
+      toast('回车、Esc 和 Tab 不能绑定为快捷键', 'error');
+      return;
+    }
+    var id = input.dataset.pluginId;
+    var field = input.dataset.pluginKey;
+    var conflict = shortcutConflict(key, 'plugin:' + id + ':' + field);
+    if (conflict) {
+      toast('该键已用于「' + conflict.owner + ' · ' + conflict.label + '」', 'error');
+      return;
+    }
+    var patch = {};
+    patch[field] = key;
+    BiliNestPlugins.saveSettings(id, patch);
+    input.value = pluginShortcutLabel(key);
+    input.blur();
+    refreshShortcutInputs();
+    toast(input.dataset.pluginLabel + '快捷键已改为 ' + pluginShortcutLabel(key), 'success');
+  }
+
+  function onNativeShortcutKey(e) {
+    var input = e.currentTarget;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      input.blur();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Dead', 'Process'].indexOf(e.key) >= 0) return;
+    var key = normalizePluginShortcut(e.key);
+    if (!key || ['Enter', 'Escape', 'Tab'].indexOf(key) >= 0) {
+      toast('回车、Esc 和 Tab 不能绑定为快捷键', 'error');
+      return;
+    }
+    var id = input.dataset.nativeShortcut;
+    var conflict = shortcutConflict(key, 'native:' + id);
+    if (conflict) {
+      toast('该键已用于「' + conflict.owner + ' · ' + conflict.label + '」', 'error');
+      return;
+    }
+    var patch = {};
+    patch[id] = key;
+    BiliNestShortcuts.saveNative(patch);
+    input.value = pluginShortcutLabel(key);
+    input.blur();
+    refreshShortcutInputs();
+    toast(input.dataset.nativeLabel + '快捷键已改为 ' + pluginShortcutLabel(key), 'success');
+  }
+
+  function bindShortcutInputs(host) {
+    if (!host) return;
+    var inputs = host.querySelectorAll('[data-plugin-shortcut], [data-native-shortcut]');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].addEventListener('focus', function () {
+        this.classList.add('capturing');
+        this.select();
+      });
+      inputs[i].addEventListener('blur', function () {
+        this.classList.remove('capturing');
+        this.value = pluginShortcutLabel(shortcutInputValue(this));
+      });
+      inputs[i].addEventListener('keydown',
+        inputs[i].dataset.nativeShortcut ? onNativeShortcutKey : onPluginShortcutKey);
+    }
+  }
+
+  /**
+   * 设置 → 插件：每个插件一张紧凑的设置卡；开关旁有齿轮时展开插件自己的设置。
+   * 启停是异步的（启用要动态加载脚本），期间禁用开关；失败则把开关拨回去并提示。
+   */
+  async function renderPluginList() {
+    var host = document.getElementById('pluginList');
+    if (!host || !window.BiliNestPlugins) return;
+    await BiliNestPlugins.loadManifest();
+    if (!document.body.contains(host)) return;   // 期间弹窗已关闭
+    var list = BiliNestPlugins.list();
+    if (!list.length) {
+      host.innerHTML = '<p class="muted small">没有找到插件。</p>';
+      return;
+    }
+    host.innerHTML = list.map(function (p) {
+      var on = BiliNestPlugins.isEnabled(p.id);
+      var hasSettings = Array.isArray(p.settings) && p.settings.length > 0;
+      var gear = hasSettings
+        ? '<button type="button" class="plugin-settings-toggle" data-plugin-settings-toggle="' + esc(p.id) + '"' +
+            ' aria-label="设置' + esc(p.name || p.id) + '" aria-expanded="false"' +
+            ' aria-controls="plugin-config-' + esc(p.id) + '" title="插件设置">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+              '<circle cx="12" cy="12" r="3"></circle>' +
+              '<path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.94 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.57 15 1.7 1.7 0 0 0 3 14H3v-4h.08A1.7 1.7 0 0 0 4.6 8.94a1.7 1.7 0 0 0-.34-1.88L4.2 7l2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.57 1.7 1.7 0 0 0 10 3V3h4v.08a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06L19.8 7l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.73 1 1.36 1H21v4h-.08a1.7 1.7 0 0 0-1.52 1z"></path>' +
+            '</svg>' +
+          '</button>'
+        : '';
+      return '<div class="plugin-card">' +
+        '<div class="plugin-row">' +
+          '<div class="plugin-info">' +
+            '<div class="plugin-name">' + esc(p.name || p.id) +
+              ' <span class="plugin-ver">v' + esc(p.version || '0') + '</span></div>' +
+            '<div class="plugin-desc">' + esc(p.description || '') + '</div>' +
+          '</div>' +
+          '<div class="plugin-actions">' +
+            gear +
+            '<label class="switch" title="' + (on ? '停用' : '启用') + '">' +
+              '<input type="checkbox" data-plugin-toggle="' + esc(p.id) + '"' + (on ? ' checked' : '') + '>' +
+              '<span class="switch-track"><span class="switch-knob"></span></span>' +
+            '</label>' +
+          '</div>' +
+        '</div>' +
+        pluginSettingsHtml(p) +
+      '</div>';
+    }).join('');
+    var inputs = host.querySelectorAll('[data-plugin-toggle]');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].addEventListener('change', onPluginToggle);
+    }
+    var settingToggles = host.querySelectorAll('[data-plugin-settings-toggle]');
+    for (var j = 0; j < settingToggles.length; j++) {
+      settingToggles[j].addEventListener('click', function () {
+        var id = this.dataset.pluginSettingsToggle;
+        var card = this.closest('.plugin-card');
+        var panel = card && card.querySelector('[data-plugin-config="' + id + '"]');
+        if (!panel) return;
+        var opening = panel.hidden;
+        panel.hidden = !opening;
+        this.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        if (opening) {
+          var first = panel.querySelector('[data-plugin-shortcut]');
+          if (first) first.focus();
+        }
+      });
+    }
+    bindShortcutInputs(host);
+    var settingSelects = host.querySelectorAll('[data-plugin-select]');
+    for (var s = 0; s < settingSelects.length; s++) {
+      settingSelects[s].addEventListener('change', function () {
+        var patch = {};
+        patch[this.dataset.pluginKey] = this.value;
+        BiliNestPlugins.saveSettings(this.dataset.pluginId, patch);
+      });
+    }
+    var resetButtons = host.querySelectorAll('[data-plugin-reset]');
+    for (var n = 0; n < resetButtons.length; n++) {
+      resetButtons[n].addEventListener('click', function () {
+        var id = this.dataset.pluginReset;
+        BiliNestPlugins.saveSettings(id, pluginDefaults(id));
+        var panel = this.closest('[data-plugin-config]');
+        var fields = panel ? panel.querySelectorAll('[data-plugin-shortcut]') : [];
+        var selects = panel ? panel.querySelectorAll('[data-plugin-select]') : [];
+        var values = BiliNestPlugins.getSettings(id);
+        for (var x = 0; x < fields.length; x++) {
+          var value = values[fields[x].dataset.pluginKey];
+          fields[x].value = pluginShortcutLabel(value !== undefined ? value : '');
+        }
+        for (var y = 0; y < selects.length; y++) {
+          var selected = values[selects[y].dataset.pluginKey];
+          selects[y].value = selected !== undefined ? selected : '';
+        }
+        refreshShortcutInputs();
+        toast('插件设置已恢复默认', 'success');
+      });
+    }
+  }
+
+  function shortcutRowHtml(binding) {
+    var attrs = binding.nativeId
+      ? ' data-native-shortcut="' + esc(binding.nativeId) + '"' +
+        ' data-native-label="' + esc(binding.label) + '"'
+      : ' data-plugin-shortcut data-plugin-id="' + esc(binding.pluginId) + '"' +
+        ' data-plugin-key="' + esc(binding.pluginKey) + '"' +
+        ' data-plugin-label="' + esc(binding.label) + '"';
+    return '<label class="shortcut-manager-row">' +
+      '<span class="shortcut-manager-label">' + esc(binding.label) + '</span>' +
+      '<input type="text" readonly class="plugin-shortcut-input shortcut-manager-input"' +
+        attrs + ' value="' + esc(pluginShortcutLabel(binding.key)) + '"' +
+        ' aria-label="' + esc(binding.label + '快捷键，点击后按新按键') + '">' +
+    '</label>';
+  }
+
+  async function renderShortcutManager() {
+    var host = document.getElementById('shortcutManager');
+    if (!host || !window.BiliNestShortcuts) return;
+    if (window.BiliNestPlugins) await BiliNestPlugins.loadManifest();
+    if (!document.body.contains(host)) return;
+    var bindings = shortcutBindings();
+    var groups = [];
+    var indexes = {};
+    bindings.forEach(function (binding) {
+      if (!indexes[binding.group]) {
+        indexes[binding.group] = { name: binding.group, owner: binding.owner, rows: [] };
+        groups.push(indexes[binding.group]);
+      }
+      indexes[binding.group].rows.push(binding);
+    });
+    host.innerHTML = groups.map(function (group) {
+      return '<section class="shortcut-manager-group">' +
+        '<div class="shortcut-manager-head">' +
+          '<h4>' + esc(group.name) + '</h4>' +
+          '<span>' + esc(group.owner) + '</span>' +
+        '</div>' +
+        '<div class="shortcut-manager-list">' +
+          group.rows.map(shortcutRowHtml).join('') +
+        '</div>' +
+      '</section>';
+    }).join('');
+    bindShortcutInputs(host);
+  }
+
+  async function onPluginToggle(e) {
+    var input = e.currentTarget;
+    var id = input.dataset.pluginToggle;
+    var on = input.checked;
+    input.disabled = true;
+    var res = on ? await BiliNestPlugins.enable(id) : await BiliNestPlugins.disable(id);
+    input.disabled = false;
+    if (!res || !res.ok) {
+      input.checked = !on;
+      toast('插件' + (on ? '启用' : '停用') + '失败：' + ((res && res.message) || '未知错误'), 'error', 6000);
+      return;
+    }
+    var sw = input.closest('.switch');
+    if (sw) sw.title = on ? '停用' : '启用';
+    toast(on ? '已启用插件' : '已停用插件', 'success');
+  }
+
   function openSettingsModal() {
     syncAccountButton();
     var login = store.get('login');
@@ -4842,6 +5373,8 @@
     var hasSid = !!store.get('sid');
     var theme = store.get('theme') || 'auto';
     var quality = store.get('defaultQuality') || 'auto';
+    var cacheLimit = Number(store.get('cacheLimitMB') || 512);
+    var cacheCleanup = Number(store.get('cacheCleanupMinutes') || 5);
     var danmakuOn = store.get('danmakuOn') !== false;      // 缺省：开
     var subtitleOn = store.get('subtitleOnDefault') === true; // 缺省：关
     var subSettings = store.get('subSettings') || {};
@@ -4868,8 +5401,12 @@
 
     var tab = currentSettingsTab();
     var navHtml = SETTINGS_TABS.map(function (t) {
+      var dot = t.key === 'about'
+        ? '<span class="settings-nav-dot"' +
+          (!(lastUpdate && lastUpdate.ok && lastUpdate.hasUpdate) ? ' hidden' : '') + '></span>'
+        : '';
       return '<button type="button" class="settings-nav-item' + (t.key === tab ? ' active' : '') +
-        '" data-settings-tab="' + t.key + '">' + t.label + '</button>';
+        '" data-settings-tab="' + t.key + '"><span>' + t.label + '</span>' + dot + '</button>';
     }).join('');
 
     openModal(
@@ -4927,6 +5464,26 @@
             '<b>中</b> = 最接近 480P 的那一档（没有就取最接近的，并列时取低的一档）；<b>低</b> = 最低那一档；' +
             '<b>自动</b> = 交给播放器按网速实时决定。</p>' +
           '<p class="muted small">播放页控制条上的「画质」随时可以手动改，改的是这一个视频、不会影响这里的默认值。</p>' +
+          '<h3>视频缓存</h3>' +
+          '<div class="cache-settings-grid">' +
+            '<label class="cache-setting">' +
+              '<span class="field-label">缓存占用上限</span>' +
+              '<select id="cacheLimitSelect" class="select">' +
+                [[100, '100 MB'], [256, '256 MB'], [512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [4096, '4 GB']].map(function (opt) {
+                  return '<option value="' + opt[0] + '"' + (cacheLimit === opt[0] ? ' selected' : '') + '>' + opt[1] + '</option>';
+                }).join('') +
+              '</select>' +
+            '</label>' +
+            '<label class="cache-setting">' +
+              '<span class="field-label">定时检查回收</span>' +
+              '<select id="cacheCleanupSelect" class="select">' +
+                [[1, '1 分钟'], [5, '5 分钟'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时'], [360, '6 小时'], [1440, '1 天'], [10080, '7 天'], [43200, '30 天']].map(function (opt) {
+                  return '<option value="' + opt[0] + '"' + (cacheCleanup === opt[0] ? ' selected' : '') + '>' + opt[1] + '</option>';
+                }).join('') +
+              '</select>' +
+            '</label>' +
+          '</div>' +
+          '<p class="muted small">这是 B 站 DASH 播放器的内存缓冲，不写磁盘。默认预算 512 MB、每 5 分钟检查回收一次；占用上限会按当前视频和音频码率换算成可保留时长，属于近似预算。回收间隔可设到 30 天，间隔越长占用越多，浏览器达到配额时仍会强制回收。</p>' +
           '<h3>弹幕</h3>' +
           '<label class="check"><input type="checkbox" id="danmakuDefault"' + (danmakuOn ? ' checked' : '') + '> 默认显示弹幕</label>' +
           '<p class="muted small">关掉后每个视频都从"弹幕关闭"开始；播放页控制条上的「弹」随时可以单独打开。</p>' +
@@ -4948,6 +5505,16 @@
             '</select>' +
           '</div>' +
           '<p class="muted small">和播放页控制条上的「Aa」是同一份设置：这里改，正在播的那个视频也会立刻跟着变。</p>' +
+        '</section>' +
+        '<section class="settings-panel' + (tab === 'shortcuts' ? ' active' : '') + '" data-settings-panel="shortcuts">' +
+          '<h3>快捷键</h3>' +
+          '<p class="muted small">软件快捷键与插件快捷键统一管理。点击按键框后按下新的单键即可；所有分区共享同一冲突检查，不能重复绑定。</p>' +
+          '<div id="shortcutManager" class="shortcut-manager"><p class="muted small">正在读取快捷键…</p></div>' +
+        '</section>' +
+        '<section class="settings-panel' + (tab === 'plugins' ? ' active' : '') + '" data-settings-panel="plugins">' +
+          '<h3>插件</h3>' +
+          '<p class="muted small">插件是随程序分发的本机前端脚本；开关与插件配置都只保存在本机。启用后立即生效，停用会移走它加的按钮与快捷键。</p>' +
+          '<div id="pluginList" class="plugin-list"><p class="muted small">正在读取插件列表…</p></div>' +
         '</section>' +
         '<section class="settings-panel' + (tab === 'data' ? ' active' : '') + '" data-settings-panel="data">' +
           '<h3>数据</h3>' +
@@ -4995,12 +5562,21 @@
     );
     bindClose();
     bindSettingsEvents();
+    syncSettingsUpdateDot();
+    renderShortcutManager();
+    renderPluginList();
   }
 
   /* ---------------- 版本更新（设置 → 关于） ---------------- */
 
   function fmtMB(bytes) {
     return bytes ? (bytes / 1024 / 1024).toFixed(1) + ' MB' : '';
+  }
+
+  function syncSettingsUpdateDot() {
+    var dot = els.modalRoot.querySelector('[data-settings-tab="about"] .settings-nav-dot');
+    if (!dot) return;
+    dot.hidden = !(lastUpdate && lastUpdate.ok && lastUpdate.hasUpdate);
   }
 
   function fmtDay(iso) {
@@ -5045,6 +5621,7 @@
   function renderUpdateResult(d) {
     // 设置图标上的小圆点：自动检查发现新版本时提示，不打扰
     if (els.btnSettings) els.btnSettings.classList.toggle('has-update', !!(d && d.ok && d.hasUpdate));
+    syncSettingsUpdateDot();
 
     // 紧急提醒（release 正文最上面那段 ⚠）单独摆出来，不塞进折叠区
     var urgentBox = document.getElementById('updateUrgent');
@@ -5351,6 +5928,19 @@
       try { window.BiliNestPlayer.applyDefaultQuality(); } catch (err) { /* 播放器还没初始化就算了 */ }
       toast('默认清晰度：' + ({ auto: '自动', high: '高', mid: '中', low: '低' })[e.target.value], 'success');
     });
+    var cacheLimitSelect = document.getElementById('cacheLimitSelect');
+    if (cacheLimitSelect) cacheLimitSelect.addEventListener('change', function (e) {
+      store.set({ cacheLimitMB: Number(e.target.value) });
+      try { window.BiliNestPlayer.applyCacheSettings(); } catch (err) { /* ignore */ }
+      var mb = Number(e.target.value);
+      toast('缓存占用上限：' + (mb >= 1024 ? (mb / 1024) + ' GB' : mb + ' MB'), 'success');
+    });
+    var cacheCleanupSelect = document.getElementById('cacheCleanupSelect');
+    if (cacheCleanupSelect) cacheCleanupSelect.addEventListener('change', function (e) {
+      store.set({ cacheCleanupMinutes: Number(e.target.value) });
+      try { window.BiliNestPlayer.applyCacheSettings(); } catch (err) { /* ignore */ }
+      toast('旧缓存每 ' + e.target.value + ' 分钟清理一次', 'success');
+    });
     // 弹幕默认开关 / 字幕默认开关 + 样式：和播放页控制条共用同一份设置，正在播也立刻生效
     var dmDefault = document.getElementById('danmakuDefault');
     if (dmDefault) dmDefault.addEventListener('change', function (e) {
@@ -5654,7 +6244,7 @@
     {
       id: 'source',
       title: '把要学的内容装进来',
-      lead: '右上角「内容源」是唯一的入口。',
+      lead: '右上角「源」是唯一的入口。',
       points: [
         '收藏夹可以整个「加入收藏夹库」，也可以进去挑单个视频加入视频库；',
         '粘贴 B 站视频链接 / BV 号，或选本地视频、本地文件夹（文件夹会变成一个列表）；',
@@ -6168,11 +6758,26 @@
 
     // 主页（仪表盘）委托：继续学习 / 星级 / 收藏夹卡片 / 移除
     els.dashboard.addEventListener('click', onDashboardClick);
+    els.dashboard.addEventListener('contextmenu', function (e) {
+      var tab = e.target.closest('.dash-tab.custom[data-tab-custom]');
+      if (!tab || e.target.closest('.dash-tab-input')) return;
+      e.preventDefault();
+      if (tabDrag) return;
+      openTabMenu(tab.dataset.tabCustom, tab, e.clientX || e.clientY
+        ? { x: e.clientX, y: e.clientY } : null);
+    });
+    els.dashboard.addEventListener('keydown', function (e) {
+      var tab = e.target.closest('.dash-tab.custom[data-tab-custom]');
+      if (!tab || e.target.closest('.dash-tab-input')) return;
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        e.preventDefault();
+        openTabMenu(tab.dataset.tabCustom, tab);
+      }
+    });
     // 双击自定义标签 → 内联重命名
     els.dashboard.addEventListener('dblclick', function (e) {
       var tabBtn = e.target.closest('.dash-tab.custom[data-tab-custom]');
       if (!tabBtn) return;
-      if (e.target.closest('.dash-tab-more')) return;
       e.preventDefault();
       startTabRename(tabBtn.dataset.tabCustom);
     });
@@ -6337,20 +6942,13 @@
       createCustomTab();
       return;
     }
-    // 自定义标签页的「⋯」菜单
-    var tabMenuBtn = e.target.closest('[data-tab-menu]');
-    if (tabMenuBtn) {
-      e.stopPropagation();
-      openTabMenu(tabMenuBtn.dataset.tabMenu, tabMenuBtn);
-      return;
-    }
     // 标签页切换
     var tabBtn = e.target.closest('[data-dash-tab]');
     if (tabBtn) {
       var tabKey = tabBtn.dataset.dashTab;
       // 双击自定义标签 → 改名。第一次点击已经重渲染过标签栏、换掉了节点，
       // 所以这里用 click 的 detail 兜住第二次点击（纯 dblclick 事件会丢）。
-      if (e.detail >= 2 && tabBtn.classList.contains('custom') && !e.target.closest('.dash-tab-more')) {
+      if (e.detail >= 2 && tabBtn.classList.contains('custom')) {
         e.preventDefault();
         startTabRename(tabBtn.dataset.tabCustom);
         return;
@@ -6926,17 +7524,19 @@
   }
 
   /** items: [{ label, note?, danger?, onClick }] */
-  function openActionMenu(anchor, items) {
+  function openActionMenu(anchor, items, point) {
     closeActionMenu();
     if (!items.length) return;
     var pop = document.createElement('div');
     pop.className = 'tab-menu-pop';
+    pop.setAttribute('role', 'menu');
     pop.innerHTML = items.map(function (it, i) {
       return '<button type="button" class="tab-menu-item' + (it.danger ? ' danger' : '') + (it.note ? ' note' : '') +
-        '" data-menu-idx="' + i + '">' + esc(it.label) + '</button>';
+        '" role="menuitem" data-menu-idx="' + i + '">' + esc(it.label) + '</button>';
     }).join('');
     document.body.appendChild(pop);
     var r = anchor.getBoundingClientRect();
+    if (point) r = { left: point.x, top: point.y, bottom: point.y };
     /*
      * 先按"按钮下方"摆；下方放不下（控制条上的按钮就在窗口底部）就翻到上方 ——
      * 章节菜单有几十条时尤其需要，否则一开就被窗口底边切掉。
@@ -6947,6 +7547,23 @@
     pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
     actionMenuEl = pop;
     var btns = pop.querySelectorAll('[data-menu-idx]');
+    pop.addEventListener('keydown', function (e) {
+      var index = Array.prototype.indexOf.call(btns, document.activeElement);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeActionMenu();
+        if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1
+          : (index + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
+        btns[next].focus({ preventScroll: true });
+      } else if (e.key === 'Tab') {
+        closeActionMenu();
+        if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      }
+    });
     for (var i = 0; i < btns.length; i++) {
       btns[i].addEventListener('click', function () {
         var item = items[Number(this.dataset.menuIdx)];
@@ -6960,11 +7577,12 @@
     }, 0);
   }
 
-  function openTabMenu(tabId, anchor) {
+  function openTabMenu(tabId, anchor, point) {
     openActionMenu(anchor, [
       { label: '重命名', onClick: function () { startTabRename(tabId); } },
       { label: '删除标签页', danger: true, onClick: function () { deleteCustomTab(tabId); } }
-    ]);
+    ], point);
+    if (actionMenuEl) actionMenuEl.querySelector('button').focus({ preventScroll: true });
   }
 
   /* ---------------- 以收藏夹创建标签页 ---------------- */
@@ -7844,6 +8462,16 @@
     normalizeHistory();
     bindEvents();
     bindEpisodeTooltip();
+    // 插件：读取清单，按上次的开关状态逐个拉起（失败静默，不影响主程序）
+    if (window.BiliNestPlugins) {
+      setupPluginLauncher();
+      BiliNestPlugins.loadManifest()
+        .then(function () {
+          renderPluginLauncher();
+          return BiliNestPlugins.boot({ toast: toast });
+        })
+        .catch(function () { /* ignore */ });
+    }
     // 自研播放器错误提示接入应用的 toast
     if (window.BiliNestPlayer) {
       BiliNestPlayer.setErrorHandler(function (msg, type, duration) { toast(msg, type, duration); });
