@@ -47,9 +47,9 @@
 
 ### 😵‍💫 打开 B 站想看收藏的课，先被推荐流抓走半小时
 
-这个页面里**没有首页、没有推荐流、没有动态、没有热榜、没有评论、没有点赞投币，也没有广告位** —— 打开就是你自己挑的那一个收藏夹。
+这个页面里**没有首页、没有推荐流、没有动态、没有热榜、没有评论、没有点赞投币，也没有广告位**。打开「源」就能看到账号里的全部收藏夹，再选择这次要浏览的内容。
 
-- **收藏夹锁定**：把某个自己创建的收藏夹设为源，进去之后只有它的内容。
+- **收藏夹总览**：源会列出 B 站账号里的全部收藏夹。点击卡片即可进入对应收藏夹，不再要求指定一个唯一的“当前源”。
 - **视频库 / 收藏夹库**：右上角「源」以两列卡片列出 B 站账号里的所有收藏夹，尺寸与收藏夹库卡片一致。未入库时卡片右上角显示「＋」，单击加入收藏夹库并变成「✓」；存在自定义标签页时还会显示「添加到」，可选择目标标签页或新建标签页。夹子里的单个视频也能单独加进视频库，单个视频还支持粘贴链接 / BV 号 / av 号添加。
 - **本地视频与文件夹**：选文件是单个视频，选文件夹会**自动解析成一个列表**（按文件名排序，可当合集选集播）。本地文件和 B 站视频用同一个库、同一个播放器。只收浏览器原生能播的格式（mp4 / m4v / mov / webm / mkv）。
 - **学习 UP主**：输入 UID 把 UP 主收藏成"追更入口"（头像 / 昵称 / 简介 / 粉丝数 / 星级），点卡片直接去他的主页。
@@ -58,7 +58,8 @@
 
 - **页内播放**：用你自己的登录态取官方自适应码率流，选集面板就在右侧，**播完自动连播下一集**；清晰度切换、弹幕、字幕都在同一个页面里完成，中途不会跳走。播放地址取不到时会自动降级成官方嵌入播放器，而不是给你一个死链。
 - **倍速**：控制条直接选档（0.5× – 2.0×），不是 1.0× 时按钮亮成蓝色胶囊；选择会被记住 —— 换集、切清晰度、下次打开还是这个速度。
-- **逐帧播放（插件）**：`设置 → 插件` 打开后，可以用 `,` / `.` 逐帧；开关旁的齿轮可以切换专业 / 简洁模式、修改快捷键或恢复默认。简洁模式的「上一帧 / 下一帧」在默认控制条；专业模式会把它们移到页面底部的逐帧工作台、工作区开关左侧。专业模式的新视频默认打开工作区，用户可以主动关闭。工作台会把当前一秒按真实帧率展开成可拖动的帧尺，按住拖动时画面逐帧跟随；工作区范围按视频真实帧边界吸附并显示到百分之一秒，终点保留媒体实际长度（例如 `2.03s`），不会截成整秒；播放时可自动循环并显示当前位置，循环期间不会闪出中央播放按钮。工作区开启后会严格限制所有跳转与播放，不能从默认进度条、方向键、章节或外部跳转进入范围外内容。未开启工作区时，只有按住快捷键、拖动帧尺或拖动工作区滑块期间才暂时隐藏默认控制条，停止操作约 0.8 秒后恢复。全屏时不显示工作台，临时回到普通控制条；退出全屏后恢复专业模式。逐帧主路径只依赖标准 `seeked` 事件，因此 Chrome / Edge、Firefox、Safari 都可使用；`requestVideoFrameCallback` 只用于自动测帧率，不支持时读取 DASH 帧率或使用插件设置里的备用帧率。
+- **内置插件系统**：插件是随 BiliNest 前端一起分发的本机脚本，不是第三方扩展商店。`设置 → 插件` 可以查看、启用和停用插件；顶栏插件入口也能快速开关，并记住展开状态。当前内置第一个插件「逐帧播放」。
+- **逐帧播放（内置插件）**：`设置 → 插件` 打开后，可以用 `,` / `.` 逐帧；开关旁的齿轮可以切换专业 / 简洁模式、修改快捷键或恢复默认。简洁模式的「上一帧 / 下一帧」在默认控制条；专业模式会把它们移到页面底部的逐帧工作台、工作区开关左侧。专业模式的新视频默认打开工作区，用户可以主动关闭。工作台会把当前一秒按真实帧率展开成可拖动的帧尺，按住拖动时画面逐帧跟随；工作区范围按视频真实帧边界吸附并显示到百分之一秒，终点保留媒体实际长度（例如 `2.03s`），不会截成整秒；播放时可自动循环并显示当前位置，循环期间不会闪出中央播放按钮。工作区开启后会严格限制所有跳转与播放，不能从默认进度条、方向键、章节或外部跳转进入范围外内容。未开启工作区时，只有按住快捷键、拖动帧尺或拖动工作区滑块期间才暂时隐藏默认控制条，停止操作约 0.8 秒后恢复。全屏时不显示工作台，临时回到普通控制条；退出全屏后恢复专业模式。逐帧主路径只依赖标准 `seeked` 事件，因此 Chrome / Edge、Firefox、Safari 都可使用；`requestVideoFrameCallback` 只用于自动测帧率，不支持时读取 DASH 帧率或使用插件设置里的备用帧率。
 - **插件快捷开关**：顶栏 BiliNest 旁有一枚插件入口：有插件启用时蓝色发光，全部停用时变灰。点一下向右展开全部已安装插件，每个按钮单独显示启用状态，悬停即可看名称，单击快速开关；列表会常驻，点击页面别处不会收起，再点入口才收回，展开 / 收起状态会跨刷新保存，不必进入设置。没有声明图案的插件统一显示默认插件图标。
 - **视频缓存（全局）**：`设置 → 播放 → 视频缓存` 可设置近似内存占用上限（100 MB – 4 GB，默认 512 MB）和旧缓存检查回收间隔（1 分钟 – 30 天，默认 5 分钟）；修改会立即应用到当前 DASH 播放。容量会按当前视频与音频码率换算成缓冲时长，浏览器仍保有最终配额控制；不写磁盘。
 - **默认值一次设好**：`设置 → 播放` 里定默认清晰度（高 / 中 / 低 / 自动）、默认是否显示弹幕、默认是否开启字幕，以及字幕字号与位置 —— 和播放页控制条是同一份设置，改完立刻生效。
@@ -73,11 +74,12 @@
 - **以收藏夹创建标签页**：收藏夹卡片「⋯」→「以此收藏夹创建标签页」，生成一个「★ 收藏夹名」标签页。它会**跟着源收藏夹走**：源里新增自动补进来、源里删掉跟着移除，而**你自己加进去的内容不受影响**。
 - **删除时自己决定动多少**：删标签页、删标签页里的卡片，都可以顺手把视频库里的对应视频一起删掉（不勾就只删这一处）。
 
-### 💾 换台电脑、清一次浏览器，攒的数据就没了
+### 💾 BiliNest 配置只在本机，B 站账号数据仍在 B 站
 
-- **数据就在你自己的机器上**：本地服务只监听 `127.0.0.1`，凭据只存在你的浏览器和本机文件里，请求不经过任何第三方服务器。
-- **自动备份**：状态会自动备份到 `%APPDATA%\BiliNest\state-backup.json`（macOS / Linux 为 `~/.config/BiliNest/`）；换浏览器、换端口、清过缓存后再打开会**自动取回**，两边都有数据时以较新的那份为准。
-- **学习记录**：累计看了多久、连续多少天、打卡热力图、每日 / 每周 / 每月趋势、最常看的内容 —— 入口挂在「继续学习」旁边，不占主界面。
+- **B 站账号内容不受这个工具影响**：收藏夹、关注和账号历史仍由 B 站保存。换浏览器、清理浏览器数据或重装 BiliNest，不会从 B 站账号里删除这些内容。
+- **BiliNest 自己的数据只在本机**：登录凭据、视频库、收藏夹库、自定义标签页、星级、插件设置和 BiliNest 内记录的观看进度与学习统计存在浏览器本地，并由本机服务备份到 `%APPDATA%\BiliNest\state-backup.json`（macOS / Linux 为 `~/.config/BiliNest/`）。
+- **没有云同步**：换浏览器、换端口或清过浏览器数据后，只要仍在这台电脑且本机备份还在，打开 BiliNest 会自动取回。换电脑不会自动带走这些数据，需要手动复制 `state-backup.json`，或重新添加内容。
+- **学习记录**：累计看了多久、连续多少天、打卡热力图、每日 / 每周 / 每月趋势、最常看的内容，入口挂在「继续学习」旁边，不占主界面。
 - **不用维护依赖**：本地服务只用 Node 内置模块，前端是手写 HTML/CSS/JS，**不需要 npm install**，也没有隔三差五要升级的依赖树。
 
 ---
@@ -223,9 +225,14 @@ Chromium 内核浏览器会自动恢复文件权限；被拒就把文件删掉�
 </details>
 
 <details>
-<summary>数据存在哪里？换浏览器 / 清缓存会不会丢？</summary>
+<summary>数据存在哪里？换电脑、换浏览器或清缓存会怎样？</summary>
 
-平时存在浏览器本地（localStorage），同时自动备份到 `%APPDATA%\BiliNest\state-backup.json`（macOS / Linux 为 `~/.config/BiliNest/state-backup.json`，可用 `BILINEST_DATA_DIR` 改位置）。换浏览器、换端口或清过浏览器数据后打开会**自动取回**；两边都有数据时**以较新的一份为准**，不会用旧快照盖掉新数据。`设置 → 数据` 里可以手动「从备份恢复」或「清除全部本地数据」。
+先分清两类数据：
+
+1. **B 站账号数据**：收藏夹、关注和账号历史保存在 B 站服务器。换浏览器、换电脑、清理浏览器数据或重装 BiliNest，不会从账号里删除这些内容。
+2. **BiliNest 数据**：登录凭据、视频库、收藏夹库、自定义标签页、星级、插件设置，以及 BiliNest 自己记录的观看进度和学习统计，保存在浏览器本地（localStorage），同时由本机服务备份到 `%APPDATA%\BiliNest\state-backup.json`（macOS / Linux 为 `~/.config/BiliNest/state-backup.json`，可用 `BILINEST_DATA_DIR` 改位置）。
+
+这些 BiliNest 数据**没有云同步**。同一台电脑上换浏览器、换端口或清过浏览器数据后，打开 BiliNest 会从本机备份自动取回；换到另一台电脑时需要手动复制 `state-backup.json`，或者重新添加内容。`设置 → 数据` 里可以手动「从备份恢复」或「清除全部本地数据」。
 
 ⚠️ 备份文件里是**明文**的登录凭据（SESSDATA）：请不要分享、同步到网盘或上传；共用电脑上建议用完就在「设置 → 数据」里清除。
 
@@ -351,12 +358,14 @@ Codex 是开发工具，**不是本项目的贡献者、维护者或责任人**�
 
 ## English
 
-**BiliNest** is a distraction-free **Bilibili** study player. It shows only the content you choose — a specific favourite folder, videos you add by link, or local files — with **no home feed, no recommendations, no comments, no like/coin buttons, no ads**. Playback, danmaku and CC subtitles all happen inside the page, and the next episode is already queued up, so nothing pulls you away mid-session.
+**BiliNest** is a distraction-free **Bilibili** study player. It shows the favourite folders in your own account, videos you add by link, and local files, with **no home feed, no recommendations, no comments, no like/coin buttons, no ads**. Playback, danmaku and CC subtitles all happen inside the page, and the next episode is already queued up, so nothing pulls you away mid-session.
 
 - **Local-first & private** — a tiny zero-dependency Node proxy on `127.0.0.1` forwards only whitelisted read-only Bilibili APIs. Credentials stay in your own browser and never touch a third-party server.
+- **Built-in plugins**: plugins ship with the BiliNest frontend instead of being remote extensions. The first bundled plugin adds a frame-accurate timeline and workspace loop.
 - **No dependencies** — pure Node 18+ built-ins plus a hand-written frontend: no `npm install` needed.
 - **Cross-platform** — Windows, macOS and Linux.
 - **Built-in updates** — `Settings → About → Update` pulls the source (git checkout), or downloads and swaps the program files in place (installed/portable), then restarts and reloads the page by itself.
+- **No cloud sync for app data**: Bilibili account content stays on Bilibili. BiliNest's own library, tabs and watch history stay on this machine with a local backup; they do not move to another computer automatically.
 - **Unofficial** — a third-party hobby project, not affiliated with, endorsed by or sponsored by Bilibili. For personal study use only; please respect Bilibili's terms of service.
 
 **Download**: grab the latest `BiliNest-x.y.z-Setup.exe` (or the portable ZIP) from the [Releases page](https://github.com/JLWLIMOU/BiliNest/releases/latest). **Quick start from source**: install Node 18+, then `git clone … && cd BiliNest && npm start`, and open <http://127.0.0.1:4173>.
