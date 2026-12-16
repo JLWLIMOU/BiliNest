@@ -39,6 +39,9 @@ window.BiliNestStore = (function () {
     v: 1,
     updatedAt: 0,             // 最后一次真实改动的时间戳（毫秒）；用于与服务端备份比新旧
     theme: 'auto',            // auto | light | dark
+    surfaceTheme: 'classic',  // classic=原主题 | liquid=液态玻璃
+    glassBlur: 0.8,           // 液态玻璃基础模糊（px）
+    glassGray: 84,            // 液态玻璃灰度浓度（40–95）
     cookie: null,             // { value, savedAt } —— 仅当用户选择持久化时存在
     sid: null,                // OAuth 会话 id（由本地代理服务器签发）
     login: null,              // { mid, uname } —— 最近一次校验通过的账号信息

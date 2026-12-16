@@ -746,6 +746,9 @@ const API_ROUTES = new Map([
 
   // --- UP主 功能 ---
   ['/x/web-interface/card', 'https://api.bilibili.com'],             // UP主卡片信息
+  ['/x/polymer/web-space/seasons_series_list', 'https://api.bilibili.com'], // UP主的合集与列表
+  ['/x/polymer/web-space/seasons_archives_list', 'https://api.bilibili.com'], // 合集内视频
+  ['/x/series/archives', 'https://api.bilibili.com'],                // 列表中视频
 ]);
 
 // 这些接口在被风控拦截（412）时，会尝试用 WBI 签名重试一次

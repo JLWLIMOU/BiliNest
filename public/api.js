@@ -181,6 +181,70 @@ window.BiliNestAPI = (function () {
     return request('/x/player/pagelist', { params: { bvid: bvid }, creds: creds });
   }
 
+  /** UP 主创建的全部合集与列表 */
+  async function collections(mid, creds) {
+    // 该接口只接受每页 20 条；传 50 会直接返回 -400。
+    var first = await request('/x/polymer/web-space/seasons_series_list', {
+      params: { mid: mid, page_num: 1, page_size: 20 },
+      creds: creds
+    });
+    var items = first && first.items_lists ? first.items_lists : {};
+    var total = Number(items.page && items.page.total) || 0;
+    var pages = Math.min(10, Math.max(1, Math.ceil(total / 20)));
+    var seasons = (items.seasons_list || []).slice();
+    var series = (items.series_list || []).slice();
+    for (var pn = 2; pn <= pages; pn++) {
+      var page = await request('/x/polymer/web-space/seasons_series_list', {
+        params: { mid: mid, page_num: pn, page_size: 20 },
+        creds: creds
+      });
+      var next = page && page.items_lists ? page.items_lists : {};
+      seasons = seasons.concat(next.seasons_list || []);
+      series = series.concat(next.series_list || []);
+    }
+    return {
+      seasons: seasons,
+      series: series
+    };
+  }
+
+  /** 某个合集内的视频 */
+  async function seasonArchives(mid, seasonId, pageNum, pageSize, creds) {
+    var data = await request('/x/polymer/web-space/seasons_archives_list', {
+      params: {
+        mid: mid,
+        season_id: seasonId,
+        sort_reverse: 'false',
+        page_num: pageNum || 1,
+        page_size: pageSize || 100
+      },
+      creds: creds
+    });
+    return {
+      archives: (data && data.archives) || [],
+      meta: (data && data.meta) || null,
+      page: (data && data.page) || null
+    };
+  }
+
+  /** 某个“列表”内的视频 */
+  async function seriesArchives(mid, seriesId, pageNum, pageSize, creds) {
+    var data = await request('/x/series/archives', {
+      params: {
+        mid: mid,
+        series_id: seriesId,
+        sort_reverse: 'false',
+        page_num: pageNum || 1,
+        page_size: pageSize || 100
+      },
+      creds: creds
+    });
+    return {
+      archives: (data && data.archives) || [],
+      page: (data && data.page) || null
+    };
+  }
+
   /** 弹幕 XML（原样返回文本，供 DOMParser 解析） */
   async function danmakuXml(cid, creds) {
     return rawRequest('/x/v1/dm/list.so', { params: { oid: cid }, creds: creds });
@@ -302,6 +366,9 @@ window.BiliNestAPI = (function () {
     folderVideos: folderVideos,
     videoInfo: videoInfo,
     pagelist: pagelist,
+    collections: collections,
+    seasonArchives: seasonArchives,
+    seriesArchives: seriesArchives,
     danmakuXml: danmakuXml,
     danmakuSegments: danmakuSegments,
     playerV2: playerV2,

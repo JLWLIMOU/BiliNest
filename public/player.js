@@ -89,7 +89,12 @@ window.BiliNestPlayer = (function () {
     loadAttempts: 0,        // 当前播放地址的连续失败次数
     freshTries: 0,          // 因地址失效重新请求播放地址的次数
     qualityTries: 0,        // 因文件缺失自动尝试其他清晰度的次数
-    pendingQuality: null,   // 待切换的清晰度（等开始播放后再切，避免初始化阶段切流卡住首帧）
+    pendingQuality: null,   // 当前流需要纠正到的目标清晰度
+    qualityNoticeTarget: null, // 手动切换后等待渲染完成的通知目标
+    qualityNoticeTimer: null,
+    qualityNoticeSeq: 0,
+    qualitySwitchStartedAt: 0,
+    suppressQualityNotice: false,
     retryTimer: null,       // “重试同地址”的挂起定时器
     fallbackHandler: null,  // 全部方案失败后的兜底（切官方播放器）
     episodeNavHandler: null, // 上一集 / 下一集点击回调（由应用层提供）
@@ -247,7 +252,14 @@ window.BiliNestPlayer = (function () {
       ],
       plugins: [
         window.artplayerPluginDashControl ? window.artplayerPluginDashControl({
-          quality: { control: true, title: '画质' }
+          quality: {
+            // 清晰度控件由下面 installQualityControl() 接管：插件只按 qualityIndex 排序，
+            // 在低分辨率码率反而更高的视频里会出现 360p / 720p / 480p 的乱序。
+            control: false,
+            setting: false,
+            title: '画质',
+            auto: '自动'
+          }
         }) : null,
         artplayerPluginDanmuku({
           // 弹幕数据由 loadDanmaku 经 danmakuPlugin().load() 动态注入；
@@ -302,6 +314,7 @@ window.BiliNestPlayer = (function () {
               applyCacheSettingsToPlayer(player);
               var p = art.plugins && art.plugins.artplayerPluginDashControl;
               if (p && p.update) p.update();
+              installQualityControl();
               // 插件重建完码率下拉之后，再按设置里的"默认清晰度"选一档
               applyDefaultQuality();
               if (art.loading && art.loading.hide) art.loading.hide();
@@ -310,8 +323,30 @@ window.BiliNestPlayer = (function () {
               var info = e && e.error ? (e.error.code + ':' + (e.error.message || '')) : (e && e.message) || 'unknown';
               console.error('[bilinest][dash] dash.js 错误：', info, e);
             });
-            // 码率切换后预算对应的可保留时长会变化，按新码率重新换算。
-            player.on(qcEv, function () { applyCacheSettingsToPlayer(player); });
+            player.on(qcEv, function (event) {
+              if (!event || event.mediaType !== 'video') return;
+              // 码率切换后预算对应的可保留时长会变化，按新码率重新换算。
+              applyCacheSettingsToPlayer(player);
+              if (state.qualityNoticeTarget == null || state.suppressQualityNotice) return;
+              var target = state.qualityNoticeTarget;
+              if (target !== 'auto' && Number(event.newQuality) !== Number(target)) return;
+              var noticeSeq = state.qualityNoticeSeq;
+              state.qualityNoticeTarget = null;
+              if (state.qualityNoticeTimer) {
+                clearTimeout(state.qualityNoticeTimer);
+                state.qualityNoticeTimer = null;
+              }
+              var elapsed = Date.now() - state.qualitySwitchStartedAt;
+              var delay = Math.max(0, 360 - elapsed);
+              setTimeout(function () {
+                if (noticeSeq !== state.qualityNoticeSeq) return;
+                if (art.notice) {
+                  art.notice.show = target === 'auto'
+                    ? '已切换到自动画质'
+                    : '画质已切换：' + qualityLabelByIndex(target);
+                }
+              }, delay);
+            });
           }
           /*
            * MPD 由前端自己带凭据取回来，再以 blob 交给 dash.js。原因有三：
@@ -1352,6 +1387,157 @@ window.BiliNestPlayer = (function () {
     return best;
   }
 
+  /** 把 358 / 478 / 718 这类编码高度归一成用户熟悉的 360 / 480 / 720。 */
+  function qualityLabel(rep) {
+    var height = Number(rep && rep.height) || 0;
+    if (height <= 0) return '未知';
+    return Math.round(height / 120) * 120 + 'p';
+  }
+
+  function qualityLabelByIndex(qualityIndex) {
+    var dash = state.art && state.art.dash;
+    if (!dash || typeof dash.getBitrateInfoListFor !== 'function') return '目标画质';
+    var reps = [];
+    try { reps = dash.getBitrateInfoListFor('video') || []; } catch (e) { return '目标画质'; }
+    var rep = reps.find(function (item) { return Number(item.qualityIndex) === Number(qualityIndex); });
+    return rep ? qualityLabel(rep) : '目标画质';
+  }
+
+  function showQualitySwitching(target, label) {
+    var art = state.art;
+    if (!art || !art.notice || state.suppressQualityNotice) return;
+    if (state.qualityNoticeTimer) clearTimeout(state.qualityNoticeTimer);
+    state.qualitySwitchStartedAt = Date.now();
+    state.qualityNoticeSeq++;
+    state.qualityNoticeTarget = target;
+    art.notice.show = '正在切换画质：' + label;
+    state.qualityNoticeTimer = setTimeout(function () {
+      state.qualityNoticeTimer = null;
+      if (state.qualityNoticeTarget == null) return;
+      state.qualityNoticeTarget = null;
+      state.qualityNoticeSeq++;
+      if (art.notice) art.notice.show = '画质切换仍在进行';
+    }, 10000);
+  }
+
+  /** 强制替换视频缓冲：旧码率分片不能继续留在 MediaSource 里。 */
+  function replaceVideoQualityBuffer(qualityIndex) {
+    var dash = state.art && state.art.dash;
+    if (!dash || qualityIndex == null) return;
+    try {
+      var stream = dash.getActiveStream && dash.getActiveStream();
+      if (stream && typeof stream.prepareQualityChange === 'function') {
+        stream.prepareQualityChange({
+          mediaType: 'video',
+          newQuality: Number(qualityIndex),
+          reason: { forceReplace: true }
+        });
+      }
+    } catch (e) {
+      console.warn('[bilinest][dash] 清理旧画质缓冲失败：', e && e.message);
+    }
+  }
+
+  /**
+   * 接管官方 dash-control 生成的下拉列表。
+   *
+   * 插件按 dash.js 的 qualityIndex 排序，而 qualityIndex 只保证唯一，不保证分辨率递增。
+   * 某些视频因此会出现 360p / 720p / 480p 这种反直觉顺序。这里按真实 height 重排，
+   * 同分辨率只保留码率最高的一项，并把「自动」固定放在最后。
+   */
+  function installQualityControl() {
+    var art = state.art;
+    if (!art || !art.dash || !art.controls || typeof art.controls.update !== 'function') return null;
+    var reps = [];
+    try { reps = art.dash.getBitrateInfoListFor('video') || []; } catch (e) { return null; }
+    if (!reps.length) return null;
+
+    var byLabel = Object.create(null);
+    reps.forEach(function (rep) {
+      var label = qualityLabel(rep);
+      var old = byLabel[label];
+      var bitrate = Number(rep.bitrate || rep.bandwidth || 0);
+      var oldBitrate = old ? Number(old.bitrate || old.bandwidth || 0) : -1;
+      if (!old || bitrate > oldBitrate) byLabel[label] = rep;
+    });
+    var sorted = Object.keys(byLabel).map(function (label) {
+      return { label: label, rep: byLabel[label] };
+    }).sort(function (a, b) {
+      var hd = Number(b.rep.height || 0) - Number(a.rep.height || 0);
+      if (hd) return hd;
+      return Number(b.rep.bitrate || b.rep.bandwidth || 0) -
+        Number(a.rep.bitrate || a.rep.bandwidth || 0);
+    });
+
+    var auto = false;
+    var current = 0;
+    try {
+      auto = art.dash.getSettings().streaming.abr.autoSwitchBitrate.video;
+      current = art.dash.getQualityFor('video');
+    } catch (e) { /* 初始化早期拿不到状态时按默认值生成 */ }
+    var currentLabel = '自动';
+    var selector = sorted.map(function (entry) {
+      var rep = entry.rep;
+      var isCurrent = !auto && rep.qualityIndex === current;
+      if (isCurrent) currentLabel = entry.label;
+      return {
+        html: entry.label,
+        value: rep.qualityIndex,
+        default: isCurrent
+      };
+    });
+    selector.push({ html: '自动', value: 'auto', default: auto });
+
+    var control = art.controls.update({
+      name: 'dash-quality',
+      position: 'right',
+      html: currentLabel,
+      style: { padding: '0 10px' },
+      selector: selector,
+      onSelect: function (item) {
+        var dash = art.dash;
+        if (!dash || !item) return '';
+        var wasAuto = false;
+        try { wasAuto = dash.getSettings().streaming.abr.autoSwitchBitrate.video; } catch (e) { /* ignore */ }
+        if (item.value === 'auto') {
+          dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
+          if (!wasAuto) {
+            try { replaceVideoQualityBuffer(dash.getQualityFor('video')); } catch (e) { /* ignore */ }
+            if (!state.suppressQualityNotice) {
+              state.qualityNoticeSeq++;
+              state.qualityNoticeTarget = null;
+              if (state.qualityNoticeTimer) {
+                clearTimeout(state.qualityNoticeTimer);
+                state.qualityNoticeTimer = null;
+              }
+              if (art.notice) art.notice.show = '已切换到自动画质';
+            }
+          }
+        } else {
+          var q = Number(item.value);
+          dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
+          var unchanged = false;
+          try { unchanged = dash.getQualityFor('video') === q; } catch (e) { /* ignore */ }
+          /*
+           * 单纯 setQualityFor 只影响后续下载，MediaSource 里已经缓冲的旧码率分片仍保留，
+           * 前后拖动时就会看到“这一块清楚、那一块模糊”。forceReplace 会让 dash.js
+           * 中止旧请求并清空旧码率缓冲，再从当前时间重新填充目标画质。
+           */
+          if (unchanged) {
+            if (!state.suppressQualityNotice && art.notice) art.notice.show = '当前已是 ' + item.html;
+          } else {
+            showQualitySwitching(q, item.html);
+          }
+          dash.setQualityFor('video', q);
+          if (!unchanged) replaceVideoQualityBuffer(q);
+        }
+        art.controls.check(item);
+        return item.html;
+      }
+    });
+    return control;
+  }
+
   /** 把设置里的默认清晰度应用到当前 dash（auto 就打开 ABR，其余选固定档） */
   function applyDefaultQuality() {
     var art = state.art;
@@ -1379,7 +1565,10 @@ window.BiliNestPlayer = (function () {
     var cur = null;
     try { cur = art.dash.getQualityFor('video'); } catch (e) { cur = null; }
     if (target && cur === target.qualityIndex) {
-      if (item && item.click) item.click();
+      if (item && item.click) {
+        state.suppressQualityNotice = true;
+        try { item.click(); } finally { state.suppressQualityNotice = false; }
+      }
       return;
     }
     /*
@@ -1388,7 +1577,12 @@ window.BiliNestPlayer = (function () {
      * 会让首帧一直转圈（要手动拖一下进度条才好）。
      */
     state.pendingQuality = idx >= 0 ? list[idx].qualityIndex : null;
-    if (state.pendingQuality != null && state.playing) applyPendingQuality();
+    /*
+     * 不能等播放开始后再纠正：这段等待期间低码率已经写入 MediaSource，用户会先看到
+     * 一层模糊画面。STREAM_INITIALIZED 时视频还停在首帧，趁首段真正播放前立即切到
+     * 目标档位并强制替换缓冲，才能做到“一打开就是设置里的画质”。
+     */
+    if (state.pendingQuality != null) applyPendingQuality();
   }
 
   /** 把"待切换的清晰度"真正落实到 dash 上（只在开始播放后调用） */
@@ -1399,7 +1593,12 @@ window.BiliNestPlayer = (function () {
     state.pendingQuality = null;
     var ctl = art.controls && art.controls['dash-quality'];
     var item = ctl && ctl.querySelector ? ctl.querySelector('.art-selector-item[data-value="' + q + '"]') : null;
-    if (item && item.click) { item.click(); return; }   // 走插件自己的切换逻辑
+    if (item && item.click) {
+      // 这是启动时的自动纠偏，不弹“正在切换”打扰用户。
+      state.suppressQualityNotice = true;
+      try { item.click(); } finally { state.suppressQualityNotice = false; }
+      return;
+    }
     try {
       art.dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
       art.dash.setQualityFor('video', q);
@@ -1498,6 +1697,9 @@ window.BiliNestPlayer = (function () {
         buffer: {
           bufferToKeep: keepSeconds,
           bufferPruningInterval: Math.round(cleanup * 60),
+          // dash-control 的普通切档不会主动清旧分片；这是兜底，手动切档还会走
+          // forceReplace，确保前后拖动时不会混入上一档画质。
+          flushBufferAtTrackSwitch: true,
           avoidCurrentTimeRangePruning: false
         }
       }
@@ -1842,6 +2044,13 @@ window.BiliNestPlayer = (function () {
     state.freshTries = 0;
     state.qualityTries = 0;
     state.pendingQuality = null;
+    state.qualityNoticeTarget = null;
+    state.qualitySwitchStartedAt = 0;
+    state.qualityNoticeSeq++;
+    if (state.qualityNoticeTimer) {
+      clearTimeout(state.qualityNoticeTimer);
+      state.qualityNoticeTimer = null;
+    }
     if (state.art) {
       if (state.art.video && state.art.video.dataset) delete state.art.video.dataset.bilinestFrameRate;
       try { state.art.pause(); } catch (e) { /* ignore */ }

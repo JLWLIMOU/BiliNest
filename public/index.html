@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-surface-theme="classic">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -109,7 +109,6 @@
             <p id="sourceMeta" class="muted">…</p>
           </div>
           <div class="home-tools">
-            <input id="folderSearch" class="search-input" type="search" placeholder="搜索本收藏夹的视频…" autocomplete="off" aria-label="搜索本收藏夹的视频">
             <label class="sort-wrap">
               <span class="muted small">排序</span>
               <select id="sortSelect" class="select" aria-label="排序方式">
@@ -139,12 +138,13 @@
             </button>
             <h1 id="browseTitle" class="page-title">…</h1>
           </div>
-          <label class="sort-wrap">
-            <span class="muted small">排序</span>
-            <select id="browseSort" class="select" aria-label="排序方式"></select>
-          </label>
+          <div class="home-tools">
+            <label class="sort-wrap">
+              <span class="muted small">排序</span>
+              <select id="browseSort" class="select" aria-label="排序方式"></select>
+            </label>
+          </div>
         </div>
-        <input id="browseSearch" class="search-input browse-search" type="search" placeholder="搜索…" autocomplete="off" aria-label="搜索">
         <div id="browseGrid" class="grid" aria-live="polite"></div>
         <div id="browsePager" class="pager" hidden>
           <button id="btnBrowsePrev" class="btn ghost small" type="button">上一页</button>
@@ -166,6 +166,15 @@
 
         <!-- 类似 B 站官网：左侧播放器+标题，右侧选集列表 -->
         <div id="playerLayout" class="player-layout">
+          <!-- 合集管理：当前列表所在合集及同一 UP 的其他合集 -->
+          <aside id="collectionPanel" class="collection-panel" hidden>
+            <div class="collection-head">
+              <h3 class="collection-title">合集</h3>
+              <span id="collectionCount" class="collection-count"></span>
+            </div>
+            <div id="collectionList" class="collection-list"></div>
+          </aside>
+
           <div class="player-main">
             <div id="playerShell" class="player-shell">
               <!-- 播放器（ArtPlayer 内核）：弹幕画布与字幕层挂载在播放器内部，全屏时保持可见 -->
@@ -250,6 +259,44 @@
   </div>
 
   <!-- 模态框与提示容器 -->
+  <div id="batchBar" class="batch-bar" role="region" aria-label="批量操作" aria-live="polite" hidden>
+    <div class="batch-bar-inner">
+      <div class="batch-bar-summary">
+        <strong id="batchCount">已选择 0 项</strong>
+        <span id="batchNote" class="batch-note"></span>
+      </div>
+      <div id="batchActions" class="batch-actions"></div>
+    </div>
+  </div>
+  <div id="floatingSearch" class="floating-search" role="search" hidden>
+    <div class="floating-search-inner">
+      <span class="floating-search-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="M20 20l-3.6-3.6"/>
+        </svg>
+      </span>
+      <input id="floatingSearchInput" type="search" autocomplete="off">
+    </div>
+  </div>
+  <div id="floatingActions" class="floating-actions" hidden>
+    <button id="btnBatchMode" class="floating-ball" type="button"
+            aria-label="批量选择" aria-pressed="false" title="批量选择" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="4"/>
+        <path d="M8.5 12.2l2.3 2.3 4.7-5.1"/>
+      </svg>
+    </button>
+    <button id="btnScrollTop" class="floating-ball" type="button"
+            aria-label="回到顶部" title="回到顶部" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 19V6M7 10l5-5 5 5M5 4h14"/>
+      </svg>
+    </button>
+  </div>
   <div id="modalRoot"></div>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
 
@@ -267,6 +314,8 @@
   <script src="vendor/dash.all.min.js"></script>
   <script src="vendor/artplayer-plugin-dash-control.min.js"></script>
   <script src="vendor/uPlot.iife.min.js"></script>
+  <!-- 液态玻璃折射增强：改自 shuding/liquid-glass（MIT，许可见 vendor/SHUDING_LIQUID_GLASS_LICENSE） -->
+  <script src="vendor/liquid-glass.js"></script>
   <script src="storage.js"></script>
   <script src="shortcuts.js"></script>
   <script src="api.js"></script>

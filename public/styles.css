@@ -34,6 +34,19 @@
   --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
   /* 上沿的高光：光从上方打在材质上（深色模式会覆盖成很淡的一层） */
   --card-inner: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  /* 液态玻璃：半透明底色、镜面高光与折射边缘分别建模，避免只做一层模糊 */
+  --glass-rgb: 232, 232, 237;
+  --glass-alpha: 0.84;
+  --glass-bg: rgba(var(--glass-rgb), var(--glass-alpha));
+  --glass-user-blur: 0.8px;
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-edge-top: rgba(255, 255, 255, 0.96);
+  --glass-edge-bottom: rgba(255, 255, 255, 0.28);
+  --glass-shadow: rgba(15, 23, 42, 0.18);
+  --glass-paint: var(--glass-bg);
+  --glass-filter-large: blur(calc(var(--glass-user-blur) * 15)) saturate(155%) brightness(1.02) contrast(1.02);
+  --glass-filter-medium: blur(calc(var(--glass-user-blur) * 11.25)) saturate(150%) brightness(1.02);
+  --glass-filter-small: blur(calc(var(--glass-user-blur) * 6.25)) saturate(145%) brightness(1.02);
   /* 页面顶部的环境光（单一色相，不是彩虹渐变） */
   --glow: color-mix(in srgb, var(--accent) 14%, transparent);
   /* ---------- 圆角：一条尺度 + 一条同心规则 ----------
@@ -104,6 +117,11 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
     --card-inner: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --glass-rgb: 40, 40, 44;
+    --glass-border: rgba(255, 255, 255, 0.2);
+    --glass-edge-top: rgba(255, 255, 255, 0.38);
+    --glass-edge-bottom: rgba(255, 255, 255, 0.06);
+    --glass-shadow: rgba(0, 0, 0, 0.62);
     --glow: color-mix(in srgb, var(--accent) 10%, transparent);
   }
 }
@@ -126,6 +144,11 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
   --card-inner: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --glass-rgb: 40, 40, 44;
+  --glass-border: rgba(255, 255, 255, 0.2);
+  --glass-edge-top: rgba(255, 255, 255, 0.38);
+  --glass-edge-bottom: rgba(255, 255, 255, 0.06);
+  --glass-shadow: rgba(0, 0, 0, 0.62);
   --glow: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
@@ -1508,6 +1531,336 @@ body.tab-sorting { cursor: grabbing; user-select: none; -webkit-user-select: non
 .card--flat .card-menu { background: var(--fill); color: var(--text); }
 .card--flat .card-menu:hover { background: var(--border-strong); }
 
+/* ---------- 批量选择 ---------- */
+.batch-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.batch-check {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+  background: rgba(15, 18, 24, 0.58);
+  color: transparent;
+  backdrop-filter: blur(8px) saturate(130%);
+  -webkit-backdrop-filter: blur(8px) saturate(130%);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease-state),
+              border-color var(--dur-2) var(--ease-state),
+              transform var(--dur-2) var(--ease-spring-soft);
+}
+.batch-check svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.batch-check:hover { transform: scale(1.05); }
+.batch-check[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.batch-mode .card,
+.batch-mode .hcard { cursor: pointer; }
+.batch-mode .card:hover,
+.batch-mode .hcard:hover { transform: none; }
+.batch-mode .card:active,
+.batch-mode .hcard:active { transform: scale(0.992); }
+.card.batch-selected,
+.hcard.batch-selected {
+  box-shadow: var(--shadow-sm), var(--card-inner);
+}
+/*
+ * 选中框必须画在封面和卡片内容上方；inset box-shadow 会被带背景的子元素遮住，
+ * 所以用独立的伪元素覆盖层，保证四边和圆角始终完整。
+ */
+.card.batch-selected::after,
+.hcard.batch-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.batch-mode .card-menu,
+.batch-mode .card-add,
+.batch-mode .card-add-tab,
+.batch-mode .card-add-pick,
+.batch-mode .card-remove,
+.batch-mode .hcard-remove,
+.batch-mode .hcard-label {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.batch-bar[hidden] { display: none !important; }
+.batch-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 180;
+  width: min(780px, calc(100vw - 28px));
+  transform: translateX(-50%);
+}
+.batch-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 58px;
+  padding: 9px 11px 9px 18px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+.batch-bar-summary {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.batch-bar-summary strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.batch-note {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.batch-actions .btn.danger {
+  color: color-mix(in srgb, var(--danger) 72%, var(--text));
+}
+.batch-icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: color-mix(in srgb, var(--danger) 72%, var(--text));
+  transition: background var(--dur-2) var(--ease-state),
+              color var(--dur-2) var(--ease-state),
+              transform var(--dur-2) var(--ease-spring-soft);
+}
+.batch-icon-action svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.batch-icon-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.batch-icon-action:active:not(:disabled) { transform: scale(0.92); }
+.batch-icon-action:disabled { opacity: 0.38; cursor: default; }
+.batch-tab-picker {
+  max-height: 280px;
+  margin: 10px 0 16px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+}
+.batch-tab-choice { cursor: pointer; }
+.batch-choice-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+body.batch-active main { padding-bottom: 120px; }
+body.search-dock-active main { padding-bottom: 120px; }
+
+.floating-search[hidden] { display: none !important; }
+.floating-search {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 180;
+  width: min(620px, calc(100vw - 28px));
+  transform: translateX(-50%);
+}
+.floating-search-inner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 17px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  background: var(--glass-bg);
+  box-shadow:
+    0 20px 52px var(--glass-shadow),
+    0 3px 10px color-mix(in srgb, var(--glass-shadow) 45%, transparent),
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+  backdrop-filter: blur(30px) saturate(190%) brightness(1.06) contrast(1.04);
+  -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(1.06) contrast(1.04);
+  transition: border-color var(--dur-2) var(--ease-state),
+              background var(--dur-2) var(--ease-state),
+              box-shadow var(--dur-2) var(--ease-state);
+}
+.floating-search-inner::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: 18px;
+  background: transparent;
+  pointer-events: none;
+}
+.floating-search-inner:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--glass-border));
+  background: color-mix(in srgb, var(--glass-bg) 86%, var(--surface));
+  box-shadow:
+    0 20px 52px var(--glass-shadow),
+    0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+}
+.floating-search-icon {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  color: color-mix(in srgb, var(--text-2) 66%, var(--text));
+}
+.floating-search-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.floating-search input {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.floating-search input::placeholder {
+  color: color-mix(in srgb, var(--text-2) 82%, var(--text));
+}
+
+.floating-actions[hidden] { display: none; }
+.floating-actions {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 170;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.floating-ball {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--text);
+  box-shadow: var(--shadow-md), var(--card-inner);
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  transition: transform var(--dur-2) var(--ease-spring-soft),
+              background var(--dur-2) var(--ease-state);
+}
+.floating-ball svg {
+  width: 21px;
+  height: 21px;
+}
+.floating-ball:hover {
+  background: var(--surface);
+  transform: scale(1.045);
+}
+.floating-ball:active {
+  transform: scale(0.94);
+  transition-duration: var(--dur-1);
+}
+#btnBatchMode[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+#btnBatchMode[aria-pressed="true"] .floating-ball,
+#btnBatchMode[aria-pressed="true"] svg { color: #fff; }
+
+@media (max-width: 720px) {
+  .batch-bar { bottom: max(10px, env(safe-area-inset-bottom)); }
+  .floating-search { bottom: max(10px, env(safe-area-inset-bottom)); }
+  .batch-bar-inner {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 11px 12px;
+  }
+  .batch-actions { flex-wrap: wrap; }
+  .batch-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .floating-actions {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  body.batch-active .floating-actions {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 108px);
+  }
+}
+@media (min-width: 721px) and (max-width: 1000px) {
+  body.batch-active .floating-actions {
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 72px);
+  }
+}
+@media (max-width: 820px) {
+  body.search-dock-active .floating-actions {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 72px);
+  }
+}
+
 /* ---------- 播放页 ---------- */
 /*
  * 播放器提示（音量 / 字幕开关等）放到**画面正中间**。
@@ -1844,15 +2197,114 @@ body.tab-sorting { cursor: grabbing; user-select: none; -webkit-user-select: non
 /* 选集 */
 .player-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 20px;
+  /*
+   * 桌面端始终保留三栏轨道。没有合集或选集时，空栏只是空白，不会绘制内容；
+   * 播放器本身仍然保持与“有合集 / 有列表”的视频完全相同的尺寸，避免单视频突然铺满。
+   */
+  grid-template-columns: 164px minmax(0, 1fr) 280px;
+  grid-template-areas: "collections main episodes";
+  gap: 14px;
   align-items: start;
 }
-.player-layout:not(.has-episodes) {
-  grid-template-columns: minmax(0, 1fr);
+.player-main { grid-area: main; min-width: 0; }
+
+/* 合集管理：播放器左边只显示“合集级”入口；点进去后右侧再列出该合集的分组与分集。 */
+.collection-panel {
+  grid-area: collections;
+  position: sticky;
+  top: calc(var(--topbar-h) + 14px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 14px 7px 8px;
+  box-shadow: var(--shadow-sm), var(--card-inner);
+  overflow: hidden;
+  max-height: calc(100vh - var(--topbar-h) - 104px);
+  max-height: calc(100dvh - var(--topbar-h) - 104px);
+}
+.collection-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 5px 9px;
+}
+.collection-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.collection-count {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.collection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+.collection-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text);
+  padding: 8px 7px;
+  text-align: left;
+  transition: background var(--dur-2) var(--ease-state);
+}
+.collection-row:hover { background: var(--fill); }
+.collection-row.active { background: var(--accent-soft); }
+.collection-row-mark {
+  flex: none;
+  width: 2px;
+  height: 26px;
+  border-radius: var(--r-pill);
+  background: transparent;
+  transition: background var(--dur-2) var(--ease-state), transform var(--dur-2) var(--ease-out);
+  transform: scaleY(.55);
+}
+.collection-row.active .collection-row-mark {
+  background: var(--accent);
+  transform: scaleY(1);
+}
+.collection-row-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.collection-row-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collection-row.active .collection-row-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+.collection-row-meta {
+  color: var(--text-2);
+  font-size: 11px;
 }
 
 .episode-panel {
+  grid-area: episodes;
   position: sticky;
   top: calc(var(--topbar-h) + 14px);
   /* 面板本身不滚：表头（标题 + 搜索）固定，只有下面的列表滚（见 .episode-list） */
@@ -1862,7 +2314,7 @@ body.tab-sorting { cursor: grabbing; user-select: none; -webkit-user-select: non
   border: none;
   border-radius: var(--radius);
   background: var(--surface);
-  padding: 16px 12px 12px;
+  padding: 14px 10px 10px;
   box-shadow: var(--shadow-sm), var(--card-inner);
   overflow-y: auto;
   /*
@@ -1955,6 +2407,58 @@ body.tab-sorting { cursor: grabbing; user-select: none; -webkit-user-select: non
   min-height: 0;
 }
 
+.episode-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text);
+  padding: 10px 10px 10px 8px;
+  text-align: left;
+  transition: background var(--dur-2) var(--ease-state);
+}
+.episode-group-row:hover { background: var(--fill); }
+.episode-group-caret {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+  font-size: 19px;
+  line-height: 1;
+  transform: rotate(0deg);
+  transition: transform var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-state);
+}
+.episode-group-row[aria-expanded="true"] .episode-group-caret { transform: rotate(90deg); color: var(--accent); }
+.episode-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.episode-group-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.episode-group-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--text-2) 35%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: bilinest-spin .75s linear infinite;
+}
+
 .episode-row {
   display: flex;
   align-items: center;
@@ -1968,6 +2472,28 @@ body.tab-sorting { cursor: grabbing; user-select: none; -webkit-user-select: non
   padding: 10px 12px;
   font-size: 13.5px;
   transition: background var(--dur-2) var(--ease-state), border-color var(--dur-2) var(--ease-state);
+}
+.episode-row.episode-child {
+  position: relative;
+  padding-left: 32px;
+}
+.episode-row.episode-child::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 20px;
+  width: 1px;
+  background: var(--separator);
+}
+.episode-row.episode-child .ep-index {
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  font-size: 11px;
+}
+.episode-row.episode-child.active .ep-index {
+  background: var(--accent);
 }
 .episode-row:hover { background: var(--fill); }
 .episode-row.active {
@@ -2160,6 +2686,40 @@ body.tab-sorting { cursor: grabbing; user-select: none; -webkit-user-select: non
 }
 .cache-setting { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cache-setting .select { width: 100%; }
+.material-label { margin-top: 18px; }
+.material-hint { margin: -2px 0 8px; }
+.material-settings-grid {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  background: var(--surface-2);
+}
+.material-settings-grid[hidden] { display: none; }
+.material-range {
+  display: grid;
+  gap: 8px;
+}
+.material-range > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.material-range b { font-size: 13px; font-weight: 600; }
+.material-range output {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.material-range input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.material-range-note { margin: -2px 0 0; }
 .shortcut-manager { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
 .shortcut-manager-group {
   border: 1px solid var(--border);
@@ -3050,15 +3610,41 @@ details.help .steps { margin-top: 4px; }
 /* 播放页：画面优先。窗口不够宽就把选集挪到画面下面，而不是把 16:9 挤成一小条。
    1040 而不是 960：960 时左栏只剩 620px，16:9 的画面已经很局促了。 */
 @media (max-width: 1040px) {
-  .player-layout { grid-template-columns: minmax(0, 1fr); }
+  .player-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main";
+  }
+  .player-layout.has-collections {
+    grid-template-areas: "main" "collections";
+  }
+  .player-layout.has-episodes {
+    grid-template-areas: "main" "episodes";
+  }
+  .player-layout.has-collections.has-episodes {
+    grid-template-areas: "main" "collections" "episodes";
+  }
+  .collection-panel,
   .episode-panel {
     position: static;
     max-height: 300px;
   }
+  .collection-list { max-height: 230px; }
 }
 
 /* 播放页是"看画面"的页面：给它更宽的容器（首页仍按阅读宽度 1200）。 */
-body:has(#playerView:not([hidden])) main { max-width: 1360px; }
+body:has(#playerView:not([hidden])) main { max-width: 1600px; }
+
+/*
+ * 有足够横向空间时，合集栏与选集栏按相同宽度排布，让播放器回到页面视觉中心。
+ * 容器同时多释放 120px，抵消左侧从 164px 增至 280px 占用的空间；
+ * 因此这是“左右扩展 + 整个播放器右移”，不是再次压缩画面。
+ */
+@media (min-width: 1760px) {
+  body:has(#playerView:not([hidden])) main { max-width: 1720px; }
+  .player-layout {
+    grid-template-columns: 280px minmax(0, 1fr) 280px;
+  }
+}
 
 /* ==================================================================
    微动效：小控件的按压
@@ -3157,6 +3743,12 @@ body:has(#playerView:not([hidden])) main { max-width: 1360px; }
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  .floating-search-inner {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .floating-search-inner::before { display: none; }
   .overlay {
     background: rgba(0, 0, 0, 0.55);
     backdrop-filter: none;
@@ -3173,6 +3765,7 @@ body:has(#playerView:not([hidden])) main { max-width: 1360px; }
     --text-2: color-mix(in srgb, var(--text) 80%, transparent);
   }
   .topbar { border-bottom-color: var(--border); }
+  .floating-search-inner { border-color: var(--border-strong); }
   .card, .hcard, .modal, .select, .episode-row, .folder-row { border-color: var(--border-strong); }
 }
 
@@ -3668,6 +4261,10 @@ body:has(#modalRoot:not(:empty)) #app {
   from { opacity: 0; transform: translateX(-50%) translateY(5px) scale(.99); }
 }
 
+@keyframes bilinest-spin {
+  to { transform: rotate(360deg); }
+}
+
 @media (max-width: 720px) {
   #playerView.has-bilinest-frame-studio { padding-bottom: 150px; }
   .bilinest-frame-studio {
@@ -3696,5 +4293,181 @@ body:has(#modalRoot:not(:empty)) #app {
     background: var(--surface);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+}
+
+/* ==================================================================
+   液态玻璃主题
+   ------------------------------------------------------------------
+   只有 html[data-surface-theme="liquid"] 时才覆盖经典主题；
+   经典主题继续使用上面原有组件样式，不加载位移折射。
+   ================================================================== */
+html[data-surface-theme="liquid"] .topbar {
+  background: color-mix(in srgb, var(--glass-bg) 84%, var(--bg));
+  backdrop-filter: var(--glass-filter-medium);
+  -webkit-backdrop-filter: var(--glass-filter-medium);
+  border-bottom-color: transparent;
+  box-shadow: inset 0 -1px 0 var(--glass-edge-bottom);
+}
+html[data-surface-theme="liquid"] .topbar.scrolled { border-bottom-color: var(--glass-border); }
+
+html[data-surface-theme="liquid"] :is(
+  .dash-tabs,
+  .floating-search-inner,
+  .batch-bar-inner,
+  .tab-menu-pop,
+  .modal.study-sheet,
+  .bilinest-frame-studio
+) {
+  background: var(--glass-paint);
+  border-color: var(--glass-border);
+  box-shadow:
+    0 20px 52px var(--glass-shadow),
+    0 3px 10px color-mix(in srgb, var(--glass-shadow) 45%, transparent),
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+  backdrop-filter: var(--glass-filter-large);
+  -webkit-backdrop-filter: var(--glass-filter-large);
+}
+html[data-surface-theme="liquid"] .dash-tabs { box-shadow: 0 0 0 1px var(--glass-border), 0 14px 36px var(--glass-shadow), inset 0 1px 0 var(--glass-edge-top); }
+html[data-surface-theme="liquid"] .modal.study-sheet {
+  box-shadow:
+    -24px 0 60px var(--glass-shadow),
+    inset 1px 0 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+}
+html[data-surface-theme="liquid"] .bilinest-frame-studio {
+  box-shadow:
+    0 14px 38px var(--glass-shadow),
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+}
+html[data-surface-theme="liquid"] .floating-search-inner::before { display: none; }
+html[data-surface-theme="liquid"] .floating-search-inner:focus-within {
+  background: color-mix(in srgb, var(--glass-bg) 86%, var(--surface));
+  box-shadow:
+    0 20px 52px var(--glass-shadow),
+    0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+}
+
+html[data-surface-theme="liquid"] :is(
+  .floating-ball,
+  .hcard-remove,
+  .hcard-label,
+  .card-menu,
+  .batch-check,
+  .source-folder-state.add
+) {
+  border-color: var(--glass-border);
+  background: var(--glass-paint);
+  color: var(--text);
+  box-shadow:
+    0 5px 16px color-mix(in srgb, var(--glass-shadow) 72%, transparent),
+    inset 0 1px 0 var(--glass-edge-top),
+    inset 0 -1px 0 var(--glass-edge-bottom);
+  backdrop-filter: var(--glass-filter-small);
+  -webkit-backdrop-filter: var(--glass-filter-small);
+}
+html[data-surface-theme="liquid"] .card--flat .card-menu { background: var(--glass-paint); color: var(--text); }
+html[data-surface-theme="liquid"] .card-menu:hover,
+html[data-surface-theme="liquid"] .card--flat .card-menu:hover {
+  background: color-mix(in srgb, var(--glass-bg) 72%, var(--text) 10%);
+  color: var(--text);
+}
+html[data-surface-theme="liquid"] .hcard-remove:hover { color: #fff; }
+
+html[data-surface-theme="liquid"] .dash-tab-new {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-surface-theme="liquid"] .dash-tabs-scroll.overflowing .dash-tab-new {
+  background: color-mix(in srgb, var(--glass-bg) 84%, var(--surface));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 1px 0 0 var(--glass-edge-top);
+}
+
+/* 视频画面上的提示始终使用深色玻璃，不能随浅色主题变成白底白字 */
+html[data-surface-theme="liquid"] .end-actions {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(24, 24, 28, 0.62);
+  box-shadow:
+    0 14px 38px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: var(--glass-filter-medium);
+  -webkit-backdrop-filter: var(--glass-filter-medium);
+}
+html[data-surface-theme="liquid"] #customPlayer .art-subtitle-line {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(18, 18, 22, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px) saturate(155%) brightness(1.04);
+  -webkit-backdrop-filter: blur(18px) saturate(155%) brightness(1.04);
+}
+html[data-surface-theme="liquid"] .end-overlay {
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+}
+html[data-surface-theme="liquid"] .overlay {
+  backdrop-filter: blur(6px) saturate(140%);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+}
+
+/* 经典主题的悬浮搜索框沿用旧顶栏的背景处理：浅半透明底 + 14px 模糊 + 1.4 饱和。 */
+html[data-surface-theme="classic"] .floating-search-inner {
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  border-color: var(--border);
+  box-shadow: var(--shadow-md), var(--card-inner);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+}
+html[data-surface-theme="classic"] .floating-search-inner:focus-within {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar,
+  .dash-tabs,
+  .floating-search-inner,
+  .batch-bar-inner,
+  .tab-menu-pop,
+  .modal.study-sheet,
+  .bilinest-frame-studio,
+  .floating-ball,
+  .hcard-remove,
+  .hcard-label,
+  .card-menu,
+  .batch-check,
+  .source-folder-state.add,
+  .end-actions,
+  #customPlayer .art-subtitle-line {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .topbar { background: var(--bg); }
+  .floating-search-inner::before { display: none; }
+}
+
+@media (prefers-contrast: more) {
+  .topbar,
+  .dash-tabs,
+  .floating-search-inner,
+  .batch-bar-inner,
+  .tab-menu-pop,
+  .modal.study-sheet,
+  .bilinest-frame-studio,
+  .floating-ball,
+  .hcard-remove,
+  .hcard-label,
+  .card-menu,
+  .batch-check,
+  .source-folder-state.add {
+    border-color: var(--border-strong);
   }
 }

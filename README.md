@@ -57,18 +57,21 @@
 ### 🔁 一集看完了，下一集得自己回去找；看着看着还被弹去官网
 
 - **页内播放**：用你自己的登录态取官方自适应码率流，选集面板就在右侧，**播完自动连播下一集**；清晰度切换、弹幕、字幕都在同一个页面里完成，中途不会跳走。播放地址取不到时会自动降级成官方嵌入播放器，而不是给你一个死链。
+- **合集与两级列表**：播放属于合集的视频时，左侧会列出同一 UP 主的合集；右侧先显示合集内的“列表”，展开后再显示多 P 子分集。切换左侧合集只会先更新右侧目录，点击具体分集后才开始播放。
 - **倍速**：控制条直接选档（0.5× – 2.0×），不是 1.0× 时按钮亮成蓝色胶囊；选择会被记住 —— 换集、切清晰度、下次打开还是这个速度。
 - **内置插件系统**：插件是随 BiliNest 前端一起分发的本机脚本，不是第三方扩展商店。`设置 → 插件` 可以查看、启用和停用插件；顶栏插件入口也能快速开关，并记住展开状态。当前内置第一个插件「逐帧播放」。
 - **逐帧播放（内置插件）**：`设置 → 插件` 打开后，可以用 `,` / `.` 逐帧；开关旁的齿轮可以切换专业 / 简洁模式、修改快捷键或恢复默认。简洁模式的「上一帧 / 下一帧」在默认控制条；专业模式会把它们移到页面底部的逐帧工作台、工作区开关左侧。专业模式的新视频默认打开工作区，用户可以主动关闭。工作台会把当前一秒按真实帧率展开成可拖动的帧尺，按住拖动时画面逐帧跟随；工作区范围按视频真实帧边界吸附并显示到百分之一秒，终点保留媒体实际长度（例如 `2.03s`），不会截成整秒；播放时可自动循环并显示当前位置，循环期间不会闪出中央播放按钮。工作区开启后会严格限制所有跳转与播放，不能从默认进度条、方向键、章节或外部跳转进入范围外内容。未开启工作区时，只有按住快捷键、拖动帧尺或拖动工作区滑块期间才暂时隐藏默认控制条，停止操作约 0.8 秒后恢复。全屏时不显示工作台，临时回到普通控制条；退出全屏后恢复专业模式。逐帧主路径只依赖标准 `seeked` 事件，因此 Chrome / Edge、Firefox、Safari 都可使用；`requestVideoFrameCallback` 只用于自动测帧率，不支持时读取 DASH 帧率或使用插件设置里的备用帧率。
 - **插件快捷开关**：顶栏 BiliNest 旁有一枚插件入口：有插件启用时蓝色发光，全部停用时变灰。点一下向右展开全部已安装插件，每个按钮单独显示启用状态，悬停即可看名称，单击快速开关；列表会常驻，点击页面别处不会收起，再点入口才收回，展开 / 收起状态会跨刷新保存，不必进入设置。没有声明图案的插件统一显示默认插件图标。
 - **视频缓存（全局）**：`设置 → 播放 → 视频缓存` 可设置近似内存占用上限（100 MB – 4 GB，默认 512 MB）和旧缓存检查回收间隔（1 分钟 – 30 天，默认 5 分钟）；修改会立即应用到当前 DASH 播放。容量会按当前视频与音频码率换算成缓冲时长，浏览器仍保有最终配额控制；不写磁盘。
 - **默认值一次设好**：`设置 → 播放` 里定默认清晰度（高 / 中 / 低 / 自动）、默认是否显示弹幕、默认是否开启字幕，以及字幕字号与位置 —— 和播放页控制条是同一份设置，改完立刻生效。
+- **界面材质**：`设置 → 外观` 可在「经典（原主题）」和「液态玻璃」之间切换。经典主题保留原有组件外观，悬浮搜索框复用旧顶栏的半透明模糊策略；液态玻璃使用 SVG 位移折射，并可实时调整模糊度与灰度浓度。
 - **弹幕与 CC 字幕**：弹幕用网页端同款的分段接口（比旧接口完整），Canvas 渲染，**只显示不能发送**；字幕是另一套胶囊样式，和弹幕一眼分得开。
 - **快捷键**：`设置 → 快捷键` 统一管理软件与各插件的按键，默认空格播放 / 暂停、←→ 退进 5 秒、↑↓ 音量、F 全屏、滚轮调音量；进播放页就能用，不必先点一下播放器。所有快捷键可改键，软件和插件之间以及插件彼此之间都不能重复。
 
 ### 🗂️ 收藏夹越攒越乱，想找一集要翻半天
 
 - **卡片**：封面、时长、UP 主、进度、星级一眼看完；没有封面的条目（比如本地文件）会按名字生成一张同色系海报。
+- **批量选择**：视频库、普通自定义标签页和源收藏夹视图中可通过右侧悬浮球进入批量模式，一次选择多张卡片并加入一个或多个标签页；视频库可批量删除，自定义标签页可批量移除并选择是否同时删除库内视频。继续学习卡片也支持批量移除，并可选择是否同时清理观看记录。主页各栏目直接完整展示，不再跳转独立页；滚动后可用另一枚悬浮球回到顶部。以收藏夹创建的 `★` 标签页会随源收藏夹同步，因此不提供视频删除动作。
 - **星级 + 排序 + 搜索**：视频和收藏夹都能打 1–5 星（5 星优先，**还没入库的视频也能打分**）；按添加时间 / 发布时间 / 星级 / 播放量排序；标题行里实时筛选，源里还能搜到收藏夹**里面的视频**。
 - **自定义标签页**：按主题分组（"线性代数""英语听力"…）。标签栏末尾「＋」新建，双击改名、按住拖动排序，标签多了横向滚动（系统标签固定在左侧）；内容可以从源收藏夹 / 视频库 / 收藏夹库 / 学习 UP主里挑，也可以直接粘贴链接。
 - **以收藏夹创建标签页**：收藏夹卡片「⋯」→「以此收藏夹创建标签页」，生成一个「★ 收藏夹名」标签页。它会**跟着源收藏夹走**：源里新增自动补进来、源里删掉跟着移除，而**你自己加进去的内容不受影响**。
@@ -282,7 +285,7 @@ BiliNest/
     ├── plugins.js        # 本机插件清单、加载、启停与受控上下文
     ├── plugins/          # 随程序分发的前端插件
     ├── app.js            # 主逻辑：渲染、播放、设置、更新
-    └── vendor/           # ArtPlayer v5、dash.js、dash-control、qrcode、uPlot
+    └── vendor/           # ArtPlayer v5、dash.js、dash-control、qrcode、uPlot、液态玻璃折射
 ```
 
 **为什么需要本地代理？** 浏览器直接请求 `api.bilibili.com` 会被 CORS 拦。`server.mjs` 只监听 `127.0.0.1`，转发白名单内的少量**只读**接口（不会变成任意 URL 的开放代理），内置频率限制，遇到 412 用 WBI 签名重试一次；OAuth 会话只存内存，重启即失效。
@@ -296,6 +299,9 @@ BiliNest/
 | `x/v3/fav/folder/created/list(-all)` | 我创建的收藏夹列表 |
 | `x/v3/fav/resource/list` | 收藏夹内容 |
 | `x/web-interface/view` | 视频详情（分 P / 合集） |
+| `x/polymer/web-space/seasons_series_list` | UP 主的合集与列表目录 |
+| `x/polymer/web-space/seasons_archives_list` | 合集内列表 |
+| `x/series/archives` | 列表内视频 |
 | `x/player/wbi/playurl` | 播放地址（DASH 自适应码率） |
 | `x/v2/dm/wbi/web/seg.so` | 弹幕分段（每 6 分钟一包，失败回退旧接口） |
 | `x/web-interface/nav` | WBI 密钥来源（仅服务器内部） |
@@ -320,6 +326,7 @@ BiliNest/
 | [artplayer-plugin-dash-control](https://github.com/zhw2590582/ArtPlayer) | v1.1.0 | Harvey Zhao | MIT | 清晰度下拉控件 |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | — | Kazuhiko Arase | MIT | 登录二维码 |
 | [uPlot](https://github.com/leeoniya/uPlot) | v1.6.32 | Leon Sorokin | MIT | 学习统计图表 |
+| [shuding/liquid-glass](https://github.com/shuding/liquid-glass) | a2d2e84（适配） | Shu Ding | MIT | SVG 位移折射液态玻璃效果 |
 
 Windows 安装包用 Inno Setup 6 编译（中文语言文件来自 Inno Setup 官方源码仓库的未收录翻译）。
 
@@ -361,6 +368,9 @@ Codex 是开发工具，**不是本项目的贡献者、维护者或责任人**�
 **BiliNest** is a distraction-free **Bilibili** study player. It shows the favourite folders in your own account, videos you add by link, and local files, with **no home feed, no recommendations, no comments, no like/coin buttons, no ads**. Playback, danmaku and CC subtitles all happen inside the page, and the next episode is already queued up, so nothing pulls you away mid-session.
 
 - **Local-first & private** — a tiny zero-dependency Node proxy on `127.0.0.1` forwards only whitelisted read-only Bilibili APIs. Credentials stay in your own browser and never touch a third-party server.
+- **Collections and nested lists** — when a video belongs to a creator collection, the player shows the creator's collections on the left and supports list → multi-part episode navigation on the right without leaving the page.
+- **Batch actions** — select multiple cards to add them to one or more tabs, remove them from the library or a regular custom tab, or clear watch-history cards with optional progress cleanup. Mirrored `★` folder tabs stay read-only for deletion.
+- **Surface themes** — choose the original classic appearance or a liquid-glass surface, with adjustable blur and tint.
 - **Built-in plugins**: plugins ship with the BiliNest frontend instead of being remote extensions. The first bundled plugin adds a frame-accurate timeline and workspace loop.
 - **No dependencies** — pure Node 18+ built-ins plus a hand-written frontend: no `npm install` needed.
 - **Cross-platform** — Windows, macOS and Linux.
